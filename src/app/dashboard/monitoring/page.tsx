@@ -2,7 +2,7 @@ import { prisma } from '@/lib/prisma';
 import { getSessionUserId } from '@/lib/auth';
 import { redirect } from 'next/navigation';
 import { getRealtimeAgendasToday } from '@/app/actions/agenda';
-import { School, Clock, BookOpen, AlertTriangle, CheckCircle, UserCheck } from 'lucide-react';
+import { School } from 'lucide-react';
 
 
 export default async function MonitoringPage() {
@@ -108,16 +108,6 @@ export default async function MonitoringPage() {
                     </span>
                   </div>
 
-                  <div className="p-3 bg-slate-50 rounded-xl border border-slate-100 text-xs text-slate-700 leading-relaxed">
-                    <strong className="text-slate-900 block text-[11px] mb-0.5">Materi yang Diajarkan:</strong>
-                    {item.teachingMaterial}
-                  </div>
-
-                  {item.notes && (
-                    <p className="text-[11px] text-slate-500 italic">
-                      Catatan Kelas: {item.notes}
-                    </p>
-                  )}
                 </div>
               </div>
             ))}

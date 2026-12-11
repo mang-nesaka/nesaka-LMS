@@ -5,8 +5,8 @@ import type { Prisma, PrismaClient } from '@prisma/client';
 
 export interface DemoDataset {
   classrooms: Array<{ name: string; code: string; level: string; program: string }>;
-  teachers: Array<{ name: string; email: string; role: 'TEACHER' }>;
-  students: Array<{ name: string; email: string; studentClass: string; nipOrNis: string; classroomCode: string }>;
+  teachers: Array<{ name: string; email: string; password?: string; role: 'TEACHER' }>;
+  students: Array<{ name: string; email: string; password?: string; studentClass: string; nipOrNis: string; classroomCode: string }>;
   schedules: Array<{ teacherEmail: string; classroomCode: string; subject: string; dayOfWeek: number; startTime: string; endTime: string }>;
 }
 
@@ -56,6 +56,9 @@ function validateDataset(dataset: DemoDataset) {
   if (dataset.students.some((student) => !student.name || !student.email || !student.studentClass || !student.nipOrNis)) {
     throw new Error('Nama, email, kelas, dan NIS wajib diisi pada sheet Siswa.');
   }
+  if ([...dataset.teachers, ...dataset.students].some((account) => account.password && account.password.length < 6)) {
+    throw new Error('Password akun demo minimal 6 karakter.');
+  }
   if (dataset.schedules.some((schedule) =>
     !Number.isInteger(schedule.dayOfWeek) || schedule.dayOfWeek < 1 || schedule.dayOfWeek > 5 ||
     !/^([01]\d|2[0-3]):[0-5]\d$/.test(schedule.startTime) ||
@@ -77,10 +80,11 @@ export async function parseDemoWorkbook(input: ArrayBuffer): Promise<DemoDataset
 
   const dataset: DemoDataset = {
     classrooms: classrooms.map((row) => ({ name: row.name, code: row.code, level: row.level, program: row.program })),
-    teachers: teachers.map((row) => ({ name: row.name, email: row.email, role: 'TEACHER' })),
+    teachers: teachers.map((row) => ({ name: row.name, email: row.email, password: row.password || undefined, role: 'TEACHER' })),
     students: students.map((row) => ({
       name: row.name,
       email: row.email,
+      password: row.password || undefined,
       studentClass: row.studentClass,
       nipOrNis: row.nipOrNis,
       classroomCode: row.classroomCode,
@@ -106,6 +110,7 @@ export async function importDemoDataset(prisma: PrismaClient, dataset: DemoDatas
     ...dataset.students.map((student) => ({
       name: student.name,
       email: student.email,
+      password: student.password,
       role: 'STUDENT',
       studentClass: student.studentClass,
       nipOrNis: student.nipOrNis,
@@ -116,21 +121,31 @@ export async function importDemoDataset(prisma: PrismaClient, dataset: DemoDatas
     where: { email: { in: emails } },
     select: { email: true, role: true },
   });
-  const existingByEmail = new Map(existingAccounts.map((account) => [account.email.toLowerCase(), account.role]));
+  const existingByEmail = new Map(existingAccounts.map((account) => [account.email.toLowerCase(), account]));
   for (const account of accountRows) {
-    const existingRole = existingByEmail.get(account.email.toLowerCase());
-    if (existingRole && existingRole !== account.role) {
-      throw new Error(`Email ${account.email} sudah digunakan oleh role ${existingRole}.`);
+    const existingAccount = existingByEmail.get(account.email.toLowerCase());
+    if (existingAccount && existingAccount.role !== account.role) {
+      throw new Error(`Email ${account.email} sudah digunakan oleh role ${existingAccount.role}.`);
     }
   }
 
   const newAccounts = accountRows.filter((account) => !existingByEmail.has(account.email.toLowerCase()));
-  const credentials: Array<{ email: string; role: string; password: string }> = [];
+  const existingPasswordUpdates = await Promise.all(accountRows
+    .filter((account) => existingByEmail.has(account.email.toLowerCase()) && account.password)
+    .map(async (account) => ({
+      email: existingByEmail.get(account.email.toLowerCase())!.email,
+      role: account.role,
+      password: account.password!,
+      passwordHash: await bcrypt.hash(account.password!, 8),
+    })));
+  const credentials: Array<{ email: string; role: string; password: string }> = existingPasswordUpdates.map(
+    ({ email, role, password }) => ({ email, role, password }),
+  );
   const accountsWithHashes: Prisma.UserCreateManyInput[] = [];
   for (let start = 0; start < newAccounts.length; start += 20) {
     const batch = newAccounts.slice(start, start + 20);
     const hashedBatch = await Promise.all(batch.map(async (account) => {
-      const password = randomBytes(12).toString('base64url');
+      const password = account.password || randomBytes(12).toString('base64url');
       credentials.push({ email: account.email, role: account.role, password });
       return { ...account, password: await bcrypt.hash(password, 8) };
     }));
@@ -138,6 +153,11 @@ export async function importDemoDataset(prisma: PrismaClient, dataset: DemoDatas
   }
 
   return prisma.$transaction(async (tx) => {
+    await Promise.all(existingPasswordUpdates.map(({ email, passwordHash }) => tx.user.update({
+      where: { email },
+      data: { password: passwordHash },
+    })));
+
     const classroomResult = await tx.classroom.createMany({
       data: dataset.classrooms.map(({ name, code, level }) => ({ name, code, level })),
       skipDuplicates: true,
@@ -198,15 +218,34 @@ export async function importDemoDataset(prisma: PrismaClient, dataset: DemoDatas
     const existingScheduleKeys = new Set(existingSchedules.map(scheduleKey));
     const newScheduleRows = scheduleRows.filter((schedule) => !existingScheduleKeys.has(scheduleKey(schedule)));
     const scheduleResult = await tx.classTeachingSchedule.createMany({ data: newScheduleRows, skipDuplicates: true });
+    await tx.teacherClassroom.createMany({
+      data: scheduleRows.map(({ teacherId, classroomId }) => ({ teacherId, classroomId })),
+      skipDuplicates: true,
+    });
+
+    await Promise.all(dataset.classrooms.map(async (datasetClassroom) => {
+      const classroom = roomByCode.get(datasetClassroom.code);
+      if (!classroom) return;
+      const studentIds = dataset.students
+        .filter((student) => student.classroomCode === datasetClassroom.code)
+        .map((student) => userByEmail.get(student.email.toLowerCase())?.id)
+        .filter((id): id is string => Boolean(id));
+      if (studentIds.length === 0) return;
+      await tx.user.updateMany({
+        where: { id: { in: studentIds }, role: 'STUDENT' },
+        data: { classroomId: classroom.id, studentClass: classroom.name },
+      });
+    }));
 
     return {
       classroomsCreated: classroomResult.count,
       teachersCreated: teacherResult.count,
       studentsCreated: studentResult.count,
       schedulesCreated: scheduleResult.count,
+      passwordsUpdatedCount: existingPasswordUpdates.length,
       credentialsCount: credentials.length,
       credentialsCsv: [
-        'email,role,temporary_password',
+        'email,role,password',
         ...credentials.map((credential) => `${credential.email},${credential.role},${credential.password}`),
       ].join('\r\n'),
     };

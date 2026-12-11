@@ -7,10 +7,14 @@ import {
   LayoutDashboard, BookOpen, Users, FileText, Settings, 
   LogOut, Menu, FileSpreadsheet, Laptop, GraduationCap, 
   IdCard, ChevronRight, FileUp, FileCheck, Camera, QrCode, 
-  School, BarChart3, Radio, FileSignature, AlertCircle, MapPin, Clock
+  School, BarChart3, Radio, FileSignature, AlertCircle, MapPin, Clock,
+  PhoneOff, UserCheck, Megaphone, Wrench, Handshake, ClipboardList
 } from 'lucide-react';
 import { useState } from 'react';
 import { logout } from '@/app/actions/auth';
+import InstallAppButton from './InstallAppButton';
+import PushNotificationControl from './PushNotificationControl';
+import DeviceOnboardingModal from './DeviceOnboardingModal';
 
 interface UserInfo {
   id: string;
@@ -38,8 +42,10 @@ export default function DashboardShell({ user, children }: DashboardShellProps) 
         { name: 'Kelas Pembelajaran', href: '/dashboard/courses', icon: BookOpen },
         { name: 'Tugas Saya', href: '/dashboard/assignments', icon: FileText },
         { name: 'Ujian CBT', href: '/dashboard/exams', icon: Laptop },
+        { name: 'Laporan Kerusakan Sarpras', href: '/dashboard/sarpras', icon: Wrench },
         { name: 'Profil & Kartu Siswa', href: '/dashboard/profile', icon: IdCard },
         { name: 'Upload Berkas (Kelas 10)', href: '/dashboard/documents', icon: FileUp },
+        { name: 'E-Ijazah Kelas XII', href: '/dashboard/ijazah', icon: GraduationCap },
         { name: 'Formulir Dapodik', href: '/dashboard/dapodik', icon: FileSpreadsheet },
         { name: 'Pengaturan Akun', href: '/dashboard/settings', icon: Settings },
       ];
@@ -52,8 +58,17 @@ export default function DashboardShell({ user, children }: DashboardShellProps) 
         { name: 'Kelola Kelas', href: '/dashboard/courses', icon: BookOpen },
         { name: 'Tugas & Penilaian', href: '/dashboard/assignments', icon: FileText },
         { name: 'Ujian CBT', href: '/dashboard/exams', icon: Laptop },
-        { name: 'Barcode Ruang Kelas', href: '/dashboard/classrooms', icon: School },
+        { name: 'Pengolahan Nilai CBT', href: '/dashboard/exams/recap', icon: BarChart3 },
         { name: 'Profil & Kartu Guru', href: '/dashboard/profile', icon: IdCard },
+        { name: 'Pengaturan Akun', href: '/dashboard/settings', icon: Settings },
+      ];
+    }
+
+    if (user.role === 'GURU_BK') {
+      return [
+        { name: 'Dashboard Guru BK', href: '/dashboard', icon: LayoutDashboard },
+        { name: 'Validasi Perangkat Presensi', href: '/dashboard/bk/device-incidents', icon: AlertCircle },
+        { name: 'Profil Saya', href: '/dashboard/profile', icon: IdCard },
         { name: 'Pengaturan Akun', href: '/dashboard/settings', icon: Settings },
       ];
     }
@@ -65,6 +80,7 @@ export default function DashboardShell({ user, children }: DashboardShellProps) 
         { name: 'Kelas Pembelajaran', href: '/dashboard/courses', icon: BookOpen },
         { name: 'Tugas & Penilaian', href: '/dashboard/assignments', icon: FileText },
         { name: 'Ujian CBT', href: '/dashboard/exams', icon: Laptop },
+        { name: 'Nilai CBT Kelas', href: '/dashboard/exams/recap', icon: BarChart3 },
         { name: 'Barcode Ruang Kelas', href: '/dashboard/classrooms', icon: School },
         { name: 'Profil Saya', href: '/dashboard/profile', icon: IdCard },
         { name: 'Pengaturan Akun', href: '/dashboard/settings', icon: Settings },
@@ -74,8 +90,12 @@ export default function DashboardShell({ user, children }: DashboardShellProps) 
     if (user.role === 'TU') {
       return [
         { name: 'Dashboard TU', href: '/dashboard', icon: LayoutDashboard },
-        { name: 'Data Seluruh Siswa', href: '/dashboard/students', icon: Users },
+        { name: 'Presensi Siswa (Scan TU)', href: '/dashboard/tu/attendance-scan', icon: UserCheck },
+        { name: 'Siswa Non-Smartphone', href: '/dashboard/tu/non-smartphone', icon: PhoneOff },
+        { name: 'Manajemen', href: '/dashboard/management', icon: Users },
+        { name: 'Publikasi Ujian CBT', href: '/dashboard/exams', icon: Laptop },
         { name: 'Verifikasi Dokumen Siswa', href: '/dashboard/documents', icon: FileCheck },
+        { name: 'Kelola E-Ijazah XII', href: '/dashboard/ijazah', icon: GraduationCap },
         { name: 'Rekap Dapodik (F-PD)', href: '/dashboard/dapodik', icon: FileSpreadsheet },
         { name: 'Koreksi Data Diri Siswa', href: '/dashboard/tu/corrections', icon: AlertCircle },
         { name: 'Cetak Barcode Ruang Kelas', href: '/dashboard/classrooms', icon: QrCode },
@@ -89,7 +109,9 @@ export default function DashboardShell({ user, children }: DashboardShellProps) 
     if (user.role === 'WAKA_KURIKULUM') {
       return [
         { name: 'Dashboard Kurikulum', href: '/dashboard', icon: LayoutDashboard },
+        { name: 'Monitoring Kurikulum', href: '/dashboard/kurikulum', icon: ClipboardList },
         { name: 'Monitoring Guru Real-Time', href: '/dashboard/monitoring', icon: Radio },
+        { name: 'Publikasi Ujian CBT', href: '/dashboard/exams', icon: Laptop },
         { name: 'Rekap Kehadiran Siswa', href: '/dashboard/walikelas', icon: BarChart3 },
         { name: 'Rekap Nilai Ujian CBT', href: '/dashboard/exams/recap', icon: Laptop },
         { name: 'Berita Acara Kurikulum', href: '/dashboard/berita-acara?role=WAKA_KURIKULUM', icon: FileSignature },
@@ -102,6 +124,7 @@ export default function DashboardShell({ user, children }: DashboardShellProps) 
     if (user.role === 'WAKA_KESISWAAN') {
       return [
         { name: 'Dashboard Kesiswaan', href: '/dashboard', icon: LayoutDashboard },
+        { name: 'Ekstrakurikuler & Broadcast', href: '/dashboard/kesiswaan', icon: Megaphone },
         { name: 'Rekap Kehadiran Seluruh Siswa', href: '/dashboard/walikelas', icon: BarChart3 },
         { name: 'Berita Acara Kesiswaan', href: '/dashboard/berita-acara?role=WAKA_KESISWAAN', icon: FileSignature },
         { name: 'Profil Saya', href: '/dashboard/profile', icon: IdCard },
@@ -112,6 +135,7 @@ export default function DashboardShell({ user, children }: DashboardShellProps) 
     if (user.role === 'WAKA_SARPRAS') {
       return [
         { name: 'Dashboard Sarpras', href: '/dashboard', icon: LayoutDashboard },
+        { name: 'Laporan Kerusakan', href: '/dashboard/sarpras', icon: Wrench },
         { name: 'Barcode Ruang Kelas', href: '/dashboard/classrooms', icon: QrCode },
         { name: 'Berita Acara Sarpras', href: '/dashboard/berita-acara?role=WAKA_SARPRAS', icon: FileSignature },
         { name: 'Profil Saya', href: '/dashboard/profile', icon: IdCard },
@@ -122,6 +146,7 @@ export default function DashboardShell({ user, children }: DashboardShellProps) 
     if (user.role === 'WAKA_HUBDIN') {
       return [
         { name: 'Dashboard Hubdin', href: '/dashboard', icon: LayoutDashboard },
+        { name: 'Mitra & Program Industri', href: '/dashboard/hubdin', icon: Handshake },
         { name: 'Berita Acara Hubungan Industri', href: '/dashboard/berita-acara?role=WAKA_HUBDIN', icon: FileSignature },
         { name: 'Profil Saya', href: '/dashboard/profile', icon: IdCard },
         { name: 'Pengaturan Akun', href: '/dashboard/settings', icon: Settings },
@@ -151,11 +176,18 @@ export default function DashboardShell({ user, children }: DashboardShellProps) 
       { name: 'Tugas Harian', href: '/dashboard/assignments', icon: FileText },
       { name: 'Ujian CBT', href: '/dashboard/exams', icon: Laptop },
       { name: 'Rekap Nilai CBT', href: '/dashboard/exams/recap', icon: Laptop },
+      { name: 'Monitoring Kurikulum', href: '/dashboard/kurikulum', icon: ClipboardList },
+      { name: 'Ekstrakurikuler & Broadcast', href: '/dashboard/kesiswaan', icon: Megaphone },
+      { name: 'Laporan Sarpras', href: '/dashboard/sarpras', icon: Wrench },
+      { name: 'Mitra & Program Industri', href: '/dashboard/hubdin', icon: Handshake },
       { name: 'Berita Acara Kegiatan', href: '/dashboard/berita-acara', icon: FileSignature },
       { name: 'Barcode Ruang Kelas', href: '/dashboard/classrooms', icon: QrCode },
       { name: 'Jadwal Mengajar', href: '/dashboard/classrooms/schedules', icon: Clock },
-      { name: 'Manajemen Siswa (TU)', href: '/dashboard/students', icon: Users },
+      { name: 'Presensi Siswa (Scan TU)', href: '/dashboard/tu/attendance-scan', icon: UserCheck },
+      { name: 'Siswa Non-Smartphone (TU)', href: '/dashboard/tu/non-smartphone', icon: PhoneOff },
+      { name: 'Manajemen', href: '/dashboard/management', icon: Users },
       { name: 'Verifikasi Dokumen (TU)', href: '/dashboard/documents', icon: FileCheck },
+      { name: 'Kelola E-Ijazah XII', href: '/dashboard/ijazah', icon: GraduationCap },
       { name: 'Koreksi Data Diri (TU)', href: '/dashboard/tu/corrections', icon: AlertCircle },
       { name: 'Rekap Dapodik (TU)', href: '/dashboard/dapodik', icon: FileSpreadsheet },
       { name: 'Pengaturan GPS Sekolah (TU)', href: '/dashboard/settings/school', icon: MapPin },
@@ -182,6 +214,13 @@ export default function DashboardShell({ user, children }: DashboardShellProps) 
           badgeText: 'Guru Pengajar',
           badgeClass: 'bg-purple-50 text-purple-700 border-purple-200',
           avatarGrad: 'from-purple-500 to-indigo-600',
+        };
+      case 'GURU_BK':
+        return {
+          portalTitle: 'Portal Guru Bimbingan dan Konseling',
+          badgeText: 'Guru BK',
+          badgeClass: 'bg-teal-50 text-teal-800 border-teal-200',
+          avatarGrad: 'from-teal-600 to-emerald-700',
         };
       case 'WALI_KELAS':
         return {
@@ -272,7 +311,7 @@ export default function DashboardShell({ user, children }: DashboardShellProps) 
                 <GraduationCap className="w-6 h-6 text-indigo-600" />
                 <span>LMS</span>
                 <span className="text-transparent bg-clip-text bg-gradient-to-r from-indigo-600 to-purple-600">
-                  EduSpace
+                  Nesaka
                 </span>
               </h1>
               <div className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider mt-0.5">
@@ -361,7 +400,7 @@ export default function DashboardShell({ user, children }: DashboardShellProps) 
             </button>
             <div className="hidden sm:block">
               <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider block">
-                Portal LMS
+                Portal Nesaka
               </span>
               <span className="text-sm font-bold text-slate-800">
                 {roleDetails.portalTitle}
@@ -369,25 +408,29 @@ export default function DashboardShell({ user, children }: DashboardShellProps) 
             </div>
           </div>
           
-          <Link 
-            href="/dashboard/profile"
-            className="flex items-center space-x-3 p-1.5 rounded-xl hover:bg-slate-50 transition-colors group"
-            title="Lihat Profil & Kartu Digital"
-          >
-            <div className="text-right hidden sm:block">
-              <span className="text-sm font-bold text-slate-800 group-hover:text-indigo-600 transition-colors block leading-tight">
-                {user.name}
-              </span>
-              <span className="text-xs text-slate-400">{user.email}</span>
-            </div>
-            <div className={`h-9 w-9 rounded-xl bg-gradient-to-tr ${roleDetails.avatarGrad} flex items-center justify-center text-white font-bold shadow-sm overflow-hidden group-hover:scale-105 transition-transform`}>
-              {user.hasAvatar ? (
-                <img src="/api/profile/photo" alt={user.name} className="w-full h-full object-cover" />
-              ) : (
-                initial
-              )}
-            </div>
-          </Link>
+          <div className="flex items-center gap-2 sm:gap-4">
+            <PushNotificationControl />
+            <InstallAppButton />
+            <Link 
+              href="/dashboard/profile"
+              className="flex items-center space-x-3 p-1.5 rounded-xl hover:bg-slate-50 transition-colors group"
+              title="Lihat Profil & Kartu Digital"
+            >
+              <div className="text-right hidden sm:block">
+                <span className="text-sm font-bold text-slate-800 group-hover:text-indigo-600 transition-colors block leading-tight">
+                  {user.name}
+                </span>
+                <span className="text-xs text-slate-400">{user.email}</span>
+              </div>
+              <div className={`h-9 w-9 rounded-xl bg-gradient-to-tr ${roleDetails.avatarGrad} flex items-center justify-center text-white font-bold shadow-sm overflow-hidden group-hover:scale-105 transition-transform`}>
+                {user.hasAvatar ? (
+                  <img src="/api/profile/photo" alt={user.name} className="w-full h-full object-cover" />
+                ) : (
+                  initial
+                )}
+              </div>
+            </Link>
+          </div>
         </header>
 
         {/* Page Content */}
@@ -395,6 +438,9 @@ export default function DashboardShell({ user, children }: DashboardShellProps) 
           {children}
         </main>
       </div>
+
+      {/* Pop-up Wizard Persiapan Izin Perangkat Pasca-Login */}
+      <DeviceOnboardingModal userRole={user.role} />
     </div>
   );
 }

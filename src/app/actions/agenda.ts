@@ -17,7 +17,7 @@ function getLocalDateString(): string {
 }
 
 export async function getClassrooms() {
-  await requireRole('ADMIN', 'TU', 'TEACHER', 'WALI_KELAS', 'KEPSEK', 'WAKA_KURIKULUM', 'WAKA_SARPRAS');
+  await requireRole('ADMIN', 'TU', 'TEACHER', 'WALI_KELAS', 'KEPSEK', 'WAKA_KURIKULUM', 'WAKA_KESISWAAN', 'WAKA_SARPRAS');
   return await prisma.classroom.findMany({
     orderBy: { name: 'asc' },
   });
@@ -88,10 +88,18 @@ export async function createClassSchedule(formData: FormData) {
   });
   if (conflict) throw new Error('Jadwal bentrok dengan jadwal guru atau ruang yang sudah ada.');
 
-  await prisma.classTeachingSchedule.create({
-    data: { teacherId, classroomId, subject, dayOfWeek, startTime, endTime },
-  });
+  await prisma.$transaction([
+    prisma.classTeachingSchedule.create({
+      data: { teacherId, classroomId, subject, dayOfWeek, startTime, endTime },
+    }),
+    prisma.teacherClassroom.upsert({
+      where: { teacherId_classroomId: { teacherId, classroomId } },
+      update: {},
+      create: { teacherId, classroomId },
+    }),
+  ]);
   revalidatePath('/dashboard/classrooms/schedules');
+  revalidatePath('/dashboard/management/class-assignments');
   revalidatePath('/dashboard/teacher-agenda');
   return { success: true };
 }
@@ -145,11 +153,9 @@ function getLocalDayOfWeek(): number {
 
 export async function scanBarcodeAndSubmitAgenda(data: {
   barcodeCode: string;
-  teachingMaterial: string;   // Materi yang diajarkan
-  notes?: string;
 }) {
   const teacher = await requireRole('TEACHER');
-  const { barcodeCode, teachingMaterial, notes } = data;
+  const { barcodeCode } = data;
   const todayStr = getLocalDateString();
   const schedules = await prisma.classTeachingSchedule.findMany({
     where: {
@@ -182,7 +188,6 @@ export async function scanBarcodeAndSubmitAgenda(data: {
   });
   if (existingAgenda) return { error: 'Jadwal ini sudah discan hari ini.' };
 
-  if (!teachingMaterial.trim()) return { error: 'Materi pembelajaran wajib diisi.' };
   const { classroom } = schedule;
   const { subject, startTime: scheduledStartTime, endTime: scheduledEndTime } = schedule;
 
@@ -218,8 +223,7 @@ export async function scanBarcodeAndSubmitAgenda(data: {
       scanTime: now,
       isLate,
       lateMinutes,
-      teachingMaterial,
-      notes,
+      teachingMaterial: '',
       date: todayStr,
     },
     include: {

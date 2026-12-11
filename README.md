@@ -34,3 +34,27 @@ You can check out [the Next.js GitHub repository](https://github.com/vercel/next
 The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
 
 Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+
+## Classroom assignments
+
+After deploying a schema change that adds classroom relationships, run these commands against the intended database:
+
+```bash
+npm run db:push
+npm run db:backfill-classrooms -- --dry-run
+npm run db:backfill-classrooms
+```
+
+The backfill links students and homeroom teachers by their existing class names, and teachers by their existing teaching schedules. It reports unmatched names and duplicate homeroom assignments for review instead of guessing.
+
+## Push notifications
+
+Generate a VAPID key pair with `npx web-push generate-vapid-keys`, then configure these environment variables for local development and production:
+
+```env
+NEXT_PUBLIC_VAPID_PUBLIC_KEY="..."
+VAPID_PRIVATE_KEY="..."
+VAPID_SUBJECT="mailto:admin@example.com"
+```
+
+Apply the Prisma schema change with `npm run db:push`. Users can then enable notifications from the dashboard on a supported browser. New assignments are pushed to enrolled students who enabled notifications. Push delivery requires HTTPS (localhost is supported for development).

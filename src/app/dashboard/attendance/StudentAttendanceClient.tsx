@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Camera, MapPin, CheckCircle, AlertTriangle, Clock, RefreshCw, ShieldAlert } from 'lucide-react';
 import { submitStudentAttendance } from '@/app/actions/attendance';
 import { getNextAttendanceType } from '@/lib/attendance';
+import { getStudentAttendanceDeviceId } from '@/lib/studentDeviceId';
 
 interface Props {
   student: {
@@ -20,6 +21,11 @@ interface Props {
     checkOutTime: Date | null;
     checkOutStatus: string | null;
   } | null;
+  securityRestriction: {
+    level: string;
+    lockUntil: Date;
+    message: string;
+  } | null;
   setting: {
     schoolName: string;
     schoolLat: number;
@@ -32,10 +38,11 @@ interface Props {
   today: string;
 }
 
-export default function StudentAttendanceClient({ student, attendance, setting, today }: Props) {
+export default function StudentAttendanceClient({ student, attendance, securityRestriction, setting, today }: Props) {
   const router = useRouter();
   const [photo, setPhoto] = useState<string | null>(null);
   const [isCameraActive, setIsCameraActive] = useState(false);
+  const [cameraError, setCameraError] = useState<string | null>(null);
   const [location, setLocation] = useState<{ lat: number; lng: number } | null>(null);
   const [distance, setDistance] = useState<number | null>(null);
   const [locationError, setLocationError] = useState<string | null>(null);
@@ -87,30 +94,58 @@ export default function StudentAttendanceClient({ student, attendance, setting, 
 
   // Start Camera
   const startCamera = async () => {
+    setCameraError(null);
+    if (!window.isSecureContext) {
+      setCameraError('Kamera hanya dapat dibuka melalui HTTPS atau localhost.');
+      return;
+    }
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setCameraError('Browser ini tidak menyediakan akses kamera. Coba browser terbaru.');
+      return;
+    }
+
+    let stream: MediaStream | null = null;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
+      stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
         audio: false,
       });
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        videoRef.current.play();
-        setIsCameraActive(true);
-      }
+      const video = videoRef.current;
+      if (!video) throw new Error('Elemen video belum siap. Muat ulang halaman lalu coba lagi.');
+      video.srcObject = stream;
+      await video.play();
+      setIsCameraActive(true);
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'izin kamera belum diberikan';
-      alert(`Gagal mengakses kamera: ${message}. Pastikan izin kamera telah diberikan.`);
+      stream?.getTracks().forEach((track) => track.stop());
+      const errorName = err instanceof Error ? err.name : '';
+      const message = errorName === 'NotAllowedError' || errorName === 'PermissionDeniedError'
+        ? 'Izin kamera ditolak. Izinkan kamera untuk situs ini di pengaturan browser.'
+        : errorName === 'NotFoundError'
+          ? 'Kamera tidak ditemukan pada perangkat ini.'
+          : errorName === 'NotReadableError'
+            ? 'Kamera sedang digunakan aplikasi lain. Tutup aplikasi tersebut lalu coba lagi.'
+            : err instanceof Error ? err.message : 'Kamera gagal dibuka.';
+      setCameraError(message);
+      setIsCameraActive(false);
     }
   };
 
   // Stop Camera
   const stopCamera = () => {
-    if (videoRef.current && videoRef.current.srcObject) {
-      const stream = videoRef.current.srcObject as MediaStream;
-      stream.getTracks().forEach((track) => track.stop());
-      setIsCameraActive(false);
+    const video = videoRef.current;
+    if (video?.srcObject instanceof MediaStream) {
+      video.srcObject.getTracks().forEach((track) => track.stop());
+      video.srcObject = null;
     }
+    setIsCameraActive(false);
   };
+
+  useEffect(() => () => {
+    const stream = videoRef.current?.srcObject;
+    if (stream instanceof MediaStream) {
+      stream.getTracks().forEach((track) => track.stop());
+    }
+  }, []);
 
   // Take Snapshot
   const capturePhoto = () => {
@@ -161,10 +196,16 @@ export default function StudentAttendanceClient({ student, attendance, setting, 
     setSubmitMessage(null);
 
     try {
+      const deviceId = getStudentAttendanceDeviceId();
+      if (!deviceId) {
+        setSubmitMessage({ type: 'error', text: 'Identitas perangkat tidak tersedia. Periksa penyimpanan browser lalu muat ulang halaman.' });
+        return;
+      }
       const res = await submitStudentAttendance({
         lat: location.lat,
         lng: location.lng,
         photoBase64: capturedPhoto,
+        deviceId,
       });
 
       if (res.error) {
@@ -182,7 +223,7 @@ export default function StudentAttendanceClient({ student, attendance, setting, 
   };
 
   const isWithinRadius = distance !== null && distance <= setting.radiusMeters;
-  const nextAttendanceType = getNextAttendanceType(attendance);
+  const nextAttendanceType = securityRestriction ? null : getNextAttendanceType(attendance);
   const nextAttendanceLabel = nextAttendanceType === 'IN' ? 'MASUK' : 'PULANG';
 
   return (
@@ -199,11 +240,15 @@ export default function StudentAttendanceClient({ student, attendance, setting, 
           </p>
 
           <div className="relative aspect-video bg-slate-900 rounded-2xl overflow-hidden border border-slate-200 flex items-center justify-center">
-            {photo ? (
-              <img src={photo} alt="Selfie Kehadiran" className="w-full h-full object-cover" />
-            ) : isCameraActive ? (
-              <video ref={videoRef} autoPlay playsInline muted className="w-full h-full object-cover" />
-            ) : (
+            <video
+              ref={videoRef}
+              autoPlay
+              playsInline
+              muted
+              className={`absolute inset-0 h-full w-full object-cover ${isCameraActive && !photo ? '' : 'hidden'}`}
+            />
+            {photo ? <img src={photo} alt="Selfie Kehadiran" className="absolute inset-0 h-full w-full object-cover" /> : null}
+            {!photo && !isCameraActive && (
               <div className="text-center p-6 text-slate-400">
                 <Camera className="w-12 h-12 mx-auto mb-2 opacity-50" />
                 <p className="text-xs">Kamera belum diaktifkan</p>
@@ -249,6 +294,7 @@ export default function StudentAttendanceClient({ student, attendance, setting, 
               </button>
             )}
           </div>
+          {cameraError && <p role="alert" className="mt-3 text-sm text-rose-700">{cameraError}</p>}
         </div>
 
         {/* Status Lokasi GPS */}
@@ -329,10 +375,18 @@ export default function StudentAttendanceClient({ student, attendance, setting, 
             </div>
           )}
 
+          {securityRestriction && (
+            <div role="alert" className="rounded-2xl border border-amber-200 bg-amber-50 p-3.5 text-xs font-semibold text-amber-900">
+              {securityRestriction.message} Validasi dan tindak lanjut dilakukan oleh Guru BK.
+            </div>
+          )}
+
           {nextAttendanceType ? (
             <p className="text-[11px] text-slate-400 text-center italic">
               Foto langsung dikirim sebagai presensi {nextAttendanceLabel.toLowerCase()}. GPS tetap harus berada dalam radius sekolah.
             </p>
+          ) : securityRestriction ? (
+            <p className="text-[11px] text-amber-800 text-center font-semibold">Presensi sementara tidak tersedia sampai kasus ditinjau Guru BK atau masa pembatasan berakhir.</p>
           ) : (
             <p className="text-[11px] text-emerald-700 text-center font-semibold">
               Presensi masuk dan pulang hari ini sudah tercatat.

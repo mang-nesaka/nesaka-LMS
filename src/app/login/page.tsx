@@ -53,7 +53,7 @@ export default function LoginPage() {
               <GraduationCap className="w-8 h-8" />
             </div>
             <h2 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
-              Masuk ke LMS EduSpace
+              Masuk ke LMS Nesaka
             </h2>
             <p className="text-slate-500 text-xs sm:text-sm mt-1.5">
               Masukkan email dan kata sandi akun Anda untuk melanjutkan
@@ -82,6 +82,9 @@ export default function LoginPage() {
                   name="email"
                   type="email"
                   autoComplete="email"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
                   required
                   className="block w-full pl-10 pr-3 py-3 border border-slate-200 rounded-xl text-slate-900 text-sm placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all bg-slate-50 focus:bg-white"
                   placeholder="nama@sekolah.com"

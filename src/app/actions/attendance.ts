@@ -14,6 +14,12 @@ import {
   getNextAttendanceType,
 } from '@/lib/attendance';
 import { requireRole } from '@/lib/auth';
+import { buildStudentAttendanceSummary, getStudentAttendanceDateRanges } from '@/lib/studentAttendanceSummary';
+import {
+  checkAndRegisterAttendanceDevice,
+  formatAttendanceDeviceRestriction,
+  getAttendanceDeviceRestriction,
+} from '@/lib/attendanceDeviceSecurity';
 
 
 // Format local date YYYY-MM-DD
@@ -114,7 +120,7 @@ export async function updateSchoolSetting(formData: FormData) {
 export async function getStudentTodayAttendance() {
   const { id: studentId } = await requireRole('STUDENT');
   const dateStr = getLocalDateString();
-  const attendance = await prisma.studentAttendance.findUnique({
+  const [attendance, restriction] = await Promise.all([prisma.studentAttendance.findUnique({
     where: {
       studentId_date: {
         studentId,
@@ -131,23 +137,115 @@ export async function getStudentTodayAttendance() {
       checkOutTime: true,
       checkOutStatus: true,
     },
-  });
+  }), getAttendanceDeviceRestriction(studentId)]);
 
   const setting = await getSchoolSetting();
 
-  return { attendance, setting, today: dateStr };
+  return {
+    attendance,
+    setting,
+    today: dateStr,
+    securityRestriction: restriction?.lockUntil
+      ? {
+          level: restriction.level,
+          lockUntil: restriction.lockUntil,
+          message: formatAttendanceDeviceRestriction(restriction.lockUntil),
+        }
+      : null,
+  };
+}
+
+export async function getStudentAttendanceSummary() {
+  const { id: studentId } = await requireRole('STUDENT');
+  const today = getLocalDateString();
+  const { semester } = getStudentAttendanceDateRanges(today);
+  const attendanceRecords = await prisma.studentAttendance.findMany({
+    where: {
+      studentId,
+      date: { gte: semester.startDate, lte: today },
+    },
+    select: { date: true, checkInStatus: true },
+  });
+
+  return buildStudentAttendanceSummary(attendanceRecords, today);
+}
+
+export async function getDashboardAttendanceSnapshot() {
+  await requireRole(
+    'ADMIN',
+    'TU',
+    'KEPSEK',
+    'WAKA_KESISWAAN',
+    'WAKA_KURIKULUM',
+    'WAKA_SARPRAS',
+    'WAKA_HUBDIN',
+  );
+  const today = getLocalDateString();
+  const students = await prisma.user.findMany({
+    where: { role: 'STUDENT', graduationYear: null },
+    select: {
+      id: true,
+      name: true,
+      studentClass: true,
+      attendances: {
+        where: { date: today },
+        select: {
+          checkInStatus: true,
+          checkOutStatus: true,
+          checkInTime: true,
+        },
+      },
+    },
+    orderBy: { name: 'asc' },
+  });
+
+  return {
+    date: today,
+    students: students.map((student) => ({
+      id: student.id,
+      name: student.name,
+      studentClass: student.studentClass,
+      attendance: student.attendances[0] ?? null,
+    })),
+  };
+}
+
+export async function getStudentDashboardBolos() {
+  await requireRole('STUDENT');
+  const today = getLocalDateString();
+  const students = await prisma.user.findMany({
+    where: {
+      role: 'STUDENT',
+      graduationYear: null,
+      attendances: {
+        some: { date: today, checkOutStatus: 'BOLOS' },
+      },
+    },
+    select: {
+      id: true,
+      name: true,
+      studentClass: true,
+    },
+    orderBy: { name: 'asc' },
+  });
+
+  return { date: today, students };
 }
 
 export async function submitStudentAttendance(data: {
   lat: number;
   lng: number;
   photoBase64: string;
+  deviceId: string;
 }) {
   const { id: studentId } = await requireRole('STUDENT');
-  const { lat, lng, photoBase64 } = data;
+  const { lat, lng, photoBase64, deviceId } = data;
   if (!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(photoBase64) || photoBase64.length > 1_400_000) {
     throw new Error('Foto presensi tidak valid atau terlalu besar.');
   }
+  const deviceCheck = await checkAndRegisterAttendanceDevice(studentId, deviceId);
+  if (!deviceCheck.allowed) return { error: deviceCheck.error };
+
   const dateStr = getLocalDateString();
   const existingAttendance = await prisma.studentAttendance.findUnique({
     where: { studentId_date: { studentId, date: dateStr } },
@@ -206,6 +304,9 @@ export async function submitStudentAttendance(data: {
       checkInLateMinutes = currentTotalMinutes - lateTotalMinutes;
     }
 
+    const approvalCheck = await checkAndRegisterAttendanceDevice(studentId, deviceId, true);
+    if (!approvalCheck.allowed) return { error: approvalCheck.error };
+
     await prisma.studentAttendance.upsert({
       where: {
         studentId_date: {
@@ -254,6 +355,9 @@ export async function submitStudentAttendance(data: {
       checkOutStatus = 'BOLOS'; // Siswa pulang sebelum jam 15:00
     }
 
+    const approvalCheck = await checkAndRegisterAttendanceDevice(studentId, deviceId, true);
+    if (!approvalCheck.allowed) return { error: approvalCheck.error };
+
     await prisma.studentAttendance.upsert({
       where: {
         studentId_date: {
@@ -293,23 +397,22 @@ export async function submitStudentAttendance(data: {
 
 export async function getClassAttendanceRecap(options: {
   className?: string;
+  classroomId?: string;
   period: 'daily' | 'weekly' | 'monthly' | 'semester';
   date?: string;
 }) {
   const currentUser = await requireRole('WALI_KELAS', 'ADMIN', 'KEPSEK', 'WAKA_KESISWAAN', 'TU');
-  const { className, period } = options;
+  const { className, classroomId, period } = options;
   const todayStr = getLocalDateString();
-  const effectiveClassName = currentUser.role === 'WALI_KELAS'
-    ? currentUser.waliKelasOf
-    : className;
-  if (currentUser.role === 'WALI_KELAS' && !effectiveClassName) {
-    throw new Error('Akun Wali Kelas belum memiliki kelas binaan.');
-  }
 
   // Query students
-  const studentWhere: Prisma.UserWhereInput = { role: 'STUDENT' };
-  if (effectiveClassName && effectiveClassName !== 'ALL') {
-    studentWhere.studentClass = effectiveClassName;
+  const studentWhere: Prisma.UserWhereInput = { role: 'STUDENT', graduationYear: null };
+  if (currentUser.role === 'WALI_KELAS') {
+    studentWhere.classroomId = currentUser.homeroomClassId ?? '__no_assigned_class__';
+  } else if (classroomId) {
+    studentWhere.classroomId = classroomId;
+  } else if (className && className !== 'ALL') {
+    studentWhere.studentClass = className;
   }
 
   const students = await prisma.user.findMany({

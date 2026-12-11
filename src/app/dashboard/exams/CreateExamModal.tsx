@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { createExamFromExcel } from '@/app/actions/exam';
-import { Plus, Download, Upload, FileSpreadsheet, AlertCircle, HelpCircle, CheckCircle2 } from 'lucide-react';
+import { Plus, Download, Upload, FileSpreadsheet, AlertCircle, HelpCircle } from 'lucide-react';
 
 interface CourseOption {
   id: string;
@@ -23,8 +23,8 @@ export default function CreateExamModal({ courses }: { courses: CourseOption[] }
     try {
       await createExamFromExcel(formData);
       setIsOpen(false);
-    } catch (err: any) {
-      setErrorMsg(err.message || 'Gagal mengunggah soal ujian.');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal mengunggah soal ujian.');
     } finally {
       setLoading(false);
     }
@@ -171,11 +171,29 @@ export default function CreateExamModal({ courses }: { courses: CourseOption[] }
           <input
             type="text"
             name="description"
-            placeholder="Contoh: Dilarang membuka tab lain. Pelanggaran 3x otomatis mengunci ujian."
-            defaultValue="Dilarang keluar dari layar ujian. Setiap perpindahan layar dicatat sebagai pelanggaran."
+            placeholder="Contoh: Jangan berpindah aplikasi. Dua pelanggaran akan mengumpulkan jawaban otomatis."
+            defaultValue="Jangan berpindah aplikasi atau tab. Dua pelanggaran akan mengumpulkan jawaban otomatis."
             className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm"
           />
         </div>
+
+        <label className="flex items-start gap-3 rounded-2xl border border-indigo-100 bg-indigo-50/50 p-4 cursor-pointer">
+          <input type="hidden" name="requireExamBrowserPresent" value="1" />
+          <input
+            type="checkbox"
+            name="requireExamBrowser"
+            defaultChecked
+            className="mt-0.5 h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+          />
+          <div className="text-xs leading-relaxed">
+            <span className="font-bold text-slate-800 block">
+              Wajibkan APK Exam Browser Nesaka (Anti-AI Extension & Anti-Overlay)
+            </span>
+            <span className="text-slate-600">
+              Jika aktif, siswa hanya dapat mengerjakan ujian ini melalui aplikasi Exam Browser resmi sekolah. Akses dari Chrome/browser biasa otomatis diblokir.
+            </span>
+          </div>
+        </label>
 
         <div className="flex justify-end gap-3 pt-2">
           <button

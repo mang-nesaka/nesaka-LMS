@@ -15,25 +15,56 @@ model User {
   name         String
   email        String   @unique
   password     String
-  role         String   @default("STUDENT") // "ADMIN", "TEACHER", "STUDENT", "TU", "WALI_KELAS", "WAKA_KURIKULUM", "WAKA_KESISWAAN", "WAKA_SARPRAS", "WAKA_HUBDIN", "KEPSEK"
+  role         String   @default("STUDENT") // "ADMIN", "TEACHER", "STUDENT", "TU", "GURU_BK", "WALI_KELAS", "WAKA_KURIKULUM", "WAKA_KESISWAAN", "WAKA_SARPRAS", "WAKA_HUBDIN", "KEPSEK"
   avatarUrl    String?  @db.Text
+  classroomId  String?
+  homeroomClassId String? @unique
   studentClass String?  // e.g. "X RPL 1"
+  graduationYear Int?
   waliKelasOf  String?  // e.g. "X RPL 1"
   nipOrNis     String?  // NIP / NIS
+  hasSmartphone Boolean @default(true) // Status kepemilikan smartphone untuk presensi
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
   coursesAsTeacher   Course[]                @relation("TeacherCourses")
+  classroom          Classroom?              @relation("ClassroomStudents", fields: [classroomId], references: [id], onDelete: SetNull)
+  homeroomClass      Classroom?              @relation("HomeroomTeacher", fields: [homeroomClassId], references: [id], onDelete: SetNull)
+  teachingClassrooms TeacherClassroom[]
   enrollments        Enrollment[]
   submissions        Submission[]
   dapodikForm        DapodikForm?
   examResults        ExamResult[]
+  examSessions       ExamSession[]
   documents          StudentDocument[]
   attendances        StudentAttendance[]
+  attendanceDevices  StudentAttendanceDevice[] @relation("AttendanceDeviceOwner")
+  attendanceDeviceIncidentsAsActor AttendanceDeviceIncident[] @relation("AttendanceIncidentActor")
+  attendanceDeviceIncidentsAsOwner AttendanceDeviceIncident[] @relation("AttendanceIncidentDeviceOwner")
+  attendanceDeviceIncidentsReviewed AttendanceDeviceIncident[] @relation("AttendanceIncidentReviewer")
   teacherAgendas     TeacherClassAgenda[]
   classSchedules     ClassTeachingSchedule[]
   correctionRequests DataCorrectionRequest[]
   activityReports    ActivityReport[]
+  extracurricularsLed Extracurricular[] @relation("ExtracurricularAdvisor")
+  extracurricularMemberships ExtracurricularMember[]
+  announcementsAuthored Announcement[] @relation("AnnouncementAuthor")
+  facilityReports FacilityReport[] @relation("FacilityReporter")
+  facilityUpdates FacilityReport[] @relation("FacilityUpdater")
+  industryProgramsCreated IndustryProgram[] @relation("IndustryProgramCreator")
+  pushSubscriptions PushSubscription[]
+}
+
+model PushSubscription {
+  id        String   @id @default(cuid())
+  userId    String
+  endpoint  String   @unique @db.Text
+  p256dh    String
+  auth      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 model DapodikForm {
@@ -185,17 +216,20 @@ model Submission {
 }
 
 model Exam {
-  id              String       @id @default(cuid())
-  courseId        String
-  title           String
-  description     String?
-  durationMinutes Int          @default(60)
-  createdAt       DateTime     @default(now())
-  updatedAt       DateTime     @updatedAt
+  id                 String        @id @default(cuid())
+  courseId           String
+  title              String
+  description        String?
+  durationMinutes    Int           @default(60)
+  isPublished        Boolean       @default(true)
+  requireExamBrowser Boolean       @default(true)
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
 
-  course          Course       @relation(fields: [courseId], references: [id], onDelete: Cascade)
-  questions       Question[]
-  results         ExamResult[]
+  course             Course        @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  questions          Question[]
+  results            ExamResult[]
+  sessions           ExamSession[]
 }
 
 model Question {
@@ -214,6 +248,21 @@ model Question {
   exam           Exam     @relation(fields: [examId], references: [id], onDelete: Cascade)
 }
 
+model ExamSession {
+  id              String   @id @default(cuid())
+  examId          String
+  studentId       String
+  startedAt       DateTime @default(now())
+  violationsCount Int      @default(0)
+  violationLogs   Json?
+  updatedAt       DateTime @updatedAt
+
+  exam            Exam     @relation(fields: [examId], references: [id], onDelete: Cascade)
+  student         User     @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([examId, studentId])
+}
+
 model ExamResult {
   id              String   @id @default(cuid())
   examId          String
@@ -223,6 +272,8 @@ model ExamResult {
   totalQuestions  Int
   answers         Json     // Catatan jawaban siswa
   violationsCount Int      @default(0) // Catatan pelanggaran keluar tab/layar ujian
+  durationSeconds Int?
+  violationLogs   Json?
   submittedAt     DateTime @default(now())
 
   exam            Exam     @relation(fields: [examId], references: [id], onDelete: Cascade)
@@ -279,12 +330,52 @@ model StudentAttendance {
   checkOutLng         Float?
   checkOutStatus      String?   // "PULANG", "BOLOS"
   notes               String?
+  scannedByTuId       String?   // ID akun staf TU yang memindai kartu presensi siswa
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
 
   student             User      @relation(fields: [studentId], references: [id], onDelete: Cascade)
 
   @@unique([studentId, date])
+}
+
+model StudentAttendanceDevice {
+  id          String   @id @default(cuid())
+  deviceId    String   @unique
+  studentId   String
+  firstSeenAt DateTime @default(now())
+  lastSeenAt  DateTime @default(now())
+
+  student User @relation("AttendanceDeviceOwner", fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@index([studentId])
+}
+
+model AttendanceDeviceIncident {
+  id                    String   @id @default(cuid())
+  deviceId              String
+  actorStudentId        String
+  deviceOwnerStudentId  String
+  incidentType          String   @default("CROSS_ACCOUNT")
+  level                 String   @default("COOLDOWN")
+  status                String   @default("PENDING")
+  lockUntil             DateTime?
+  locksDeviceOwner      Boolean  @default(false)
+  allowOneUse           Boolean  @default(false)
+  approvalConsumedAt    DateTime?
+  resolutionNote        String?  @db.Text
+  resolvedById          String?
+  createdAt             DateTime @default(now())
+  resolvedAt            DateTime?
+
+  actor       User  @relation("AttendanceIncidentActor", fields: [actorStudentId], references: [id], onDelete: Cascade)
+  deviceOwner User  @relation("AttendanceIncidentDeviceOwner", fields: [deviceOwnerStudentId], references: [id], onDelete: Cascade)
+  resolvedBy  User? @relation("AttendanceIncidentReviewer", fields: [resolvedById], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([deviceId, createdAt])
+  @@index([actorStudentId, lockUntil])
+  @@index([deviceOwnerStudentId, lockUntil])
 }
 
 model Classroom {
@@ -296,6 +387,21 @@ model Classroom {
 
   agendas      TeacherClassAgenda[]
   schedules    ClassTeachingSchedule[]
+  students     User[]                 @relation("ClassroomStudents")
+  homeroomTeacher User?               @relation("HomeroomTeacher")
+  teachers     TeacherClassroom[]
+}
+
+model TeacherClassroom {
+  teacherId   String
+  classroomId String
+  assignedAt  DateTime  @default(now())
+
+  teacher   User      @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+  classroom Classroom @relation(fields: [classroomId], references: [id], onDelete: Cascade)
+
+  @@id([teacherId, classroomId])
+  @@index([classroomId])
 }
 
 model ClassTeachingSchedule {
@@ -369,5 +475,97 @@ model ActivityReport {
   updatedAt         DateTime  @updatedAt
 
   author            User      @relation(fields: [authorId], references: [id], onDelete: Cascade)
+}
+
+model Announcement {
+  id          String   @id @default(cuid())
+  authorId    String
+  title       String
+  body        String   @db.Text
+  publishedAt DateTime @default(now())
+  createdAt   DateTime @default(now())
+
+  author User @relation("AnnouncementAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([publishedAt])
+}
+
+model Extracurricular {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  description String?  @db.Text
+  advisorId   String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  advisor User                      @relation("ExtracurricularAdvisor", fields: [advisorId], references: [id])
+  members ExtracurricularMember[]
+}
+
+model ExtracurricularMember {
+  id                String   @id @default(cuid())
+  extracurricularId String
+  studentId         String
+  joinedAt          DateTime @default(now())
+
+  extracurricular Extracurricular @relation(fields: [extracurricularId], references: [id], onDelete: Cascade)
+  student         User            @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([extracurricularId, studentId])
+  @@index([studentId])
+}
+
+model FacilityReport {
+  id            String   @id @default(cuid())
+  studentId     String
+  title         String
+  description   String   @db.Text
+  location      String
+  photoData     String   @db.Text
+  photoType     String
+  status        String   @default("RECEIVED")
+  handlingNote  String?  @db.Text
+  updatedById   String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  student  User  @relation("FacilityReporter", fields: [studentId], references: [id], onDelete: Cascade)
+  updatedBy User? @relation("FacilityUpdater", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+}
+
+model IndustryPartner {
+  id           String   @id @default(cuid())
+  name         String   @unique
+  sector       String?
+  contactName  String?
+  contactEmail String?
+  contactPhone String?
+  address      String?  @db.Text
+  notes        String?  @db.Text
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  programs IndustryProgram[]
+}
+
+model IndustryProgram {
+  id          String   @id @default(cuid())
+  partnerId   String
+  createdById String
+  title       String
+  programType String
+  description String?  @db.Text
+  startDate   DateTime?
+  endDate     DateTime?
+  status      String   @default("PLANNED")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  partner  IndustryPartner @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+  createdBy User            @relation("IndustryProgramCreator", fields: [createdById], references: [id])
+
+  @@index([status, startDate])
 }
 
