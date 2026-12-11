@@ -9,6 +9,7 @@ import {
   parseStudentBarcodeIdentifier,
   evaluateTuAttendanceTime,
 } from '@/lib/nonSmartphoneAttendance';
+import { normalizeNumericStudentIdentifier } from '@/lib/studentIdentifier';
 import { getNextAttendanceType } from '@/lib/attendance';
 
 function getLocalDateString(): string {
@@ -33,6 +34,23 @@ export async function findStudentByIdentifier(rawInput: string) {
   if (candidateKeys.length === 0) return null;
 
   // Search by id, nipOrNis, or email, or Dapodik nisn / nis
+  const select = {
+    id: true,
+    name: true,
+    email: true,
+    studentClass: true,
+    nipOrNis: true,
+    hasSmartphone: true,
+    avatarUrl: true,
+    dapodikForm: {
+      select: {
+        nisn: true,
+        nis: true,
+        namaLengkap: true,
+      },
+    },
+  } satisfies Prisma.UserSelect;
+
   const student = await prisma.user.findFirst({
     where: {
       role: 'STUDENT',
@@ -44,25 +62,42 @@ export async function findStudentByIdentifier(rawInput: string) {
         { dapodikForm: { nis: { in: candidateKeys } } },
       ],
     },
-    select: {
-      id: true,
-      name: true,
-      email: true,
-      studentClass: true,
-      nipOrNis: true,
-      hasSmartphone: true,
-      avatarUrl: true,
-      dapodikForm: {
-        select: {
-          nisn: true,
-          nis: true,
-          namaLengkap: true,
-        },
-      },
-    },
+    select,
   });
 
-  return student;
+  if (student) return student;
+
+  const numericKeys = [...new Set([parsed.raw, parsed.extractedNisn]
+    .filter((key): key is string => Boolean(key))
+    .map(normalizeNumericStudentIdentifier)
+    .filter((key): key is string => key !== null))];
+  if (numericKeys.length === 0) return null;
+
+  const numericMatches = await prisma.user.findMany({
+    where: {
+      role: 'STUDENT',
+      OR: numericKeys.flatMap((key) => [
+        { nipOrNis: { endsWith: key } },
+        { dapodikForm: { nisn: { endsWith: key } } },
+        { dapodikForm: { nis: { endsWith: key } } },
+      ]),
+    },
+    select,
+  });
+
+  const matchingStudents = numericMatches.filter((candidate) => {
+    const identifiers = [
+      candidate.nipOrNis,
+      candidate.dapodikForm?.nisn,
+      candidate.dapodikForm?.nis,
+    ].filter((identifier): identifier is string => Boolean(identifier));
+    const normalizedIdentifiers = identifiers
+      .map(normalizeNumericStudentIdentifier)
+      .filter((identifier): identifier is string => identifier !== null);
+    return numericKeys.some((key) => normalizedIdentifiers.includes(key));
+  });
+
+  return matchingStudents.length === 1 ? matchingStudents[0] : null;
 }
 
 export async function scanStudentBarcodeByTu(data: {
@@ -253,11 +288,21 @@ export async function getNonSmartphoneStudents(filter?: { class?: string; search
     where.studentClass = filter.class;
   }
   if (filter?.search && filter.search.trim()) {
+    const search = filter.search.trim();
+    const normalizedSearch = normalizeNumericStudentIdentifier(search);
     where.OR = [
-      { name: { contains: filter.search.trim(), mode: 'insensitive' } },
-      { nipOrNis: { contains: filter.search.trim(), mode: 'insensitive' } },
-      { email: { contains: filter.search.trim(), mode: 'insensitive' } },
-      { dapodikForm: { nisn: { contains: filter.search.trim(), mode: 'insensitive' } } },
+      { name: { contains: search, mode: 'insensitive' } },
+      { nipOrNis: { contains: search, mode: 'insensitive' } },
+      { email: { contains: search, mode: 'insensitive' } },
+      { dapodikForm: { nisn: { contains: search, mode: 'insensitive' } } },
+      { dapodikForm: { nis: { contains: search, mode: 'insensitive' } } },
+      ...(normalizedSearch
+        ? [
+            { nipOrNis: { endsWith: normalizedSearch } },
+            { dapodikForm: { nisn: { endsWith: normalizedSearch } } },
+            { dapodikForm: { nis: { endsWith: normalizedSearch } } },
+          ]
+        : []),
     ];
   }
 

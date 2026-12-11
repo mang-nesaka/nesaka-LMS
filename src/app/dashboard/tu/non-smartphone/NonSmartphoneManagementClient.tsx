@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { toggleStudentSmartphoneStatus } from '@/app/actions/tuAttendance';
 import type { getNonSmartphoneStudents } from '@/app/actions/tuAttendance';
+import { matchesStudentIdentifier } from '@/lib/studentIdentifier';
 
 type StudentItem = Awaited<ReturnType<typeof getNonSmartphoneStudents>>['students'][number];
 
@@ -86,8 +87,8 @@ export default function NonSmartphoneManagementClient({
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
       const nameMatch = s.name.toLowerCase().includes(q);
-      const nisnMatch = s.dapodikForm?.nisn?.toLowerCase().includes(q);
-      const nisMatch = s.nipOrNis?.toLowerCase().includes(q);
+      const nisnMatch = matchesStudentIdentifier(s.dapodikForm?.nisn, q);
+      const nisMatch = matchesStudentIdentifier(s.dapodikForm?.nis || s.nipOrNis, q);
       const classMatch = s.studentClass?.toLowerCase().includes(q);
       return nameMatch || nisnMatch || nisMatch || classMatch;
     }
