@@ -170,6 +170,68 @@ export async function getStudentAttendanceSummary() {
   return buildStudentAttendanceSummary(attendanceRecords, today);
 }
 
+export async function getDashboardAttendanceSnapshot() {
+  await requireRole(
+    'ADMIN',
+    'TU',
+    'KEPSEK',
+    'WAKA_KESISWAAN',
+    'WAKA_KURIKULUM',
+    'WAKA_SARPRAS',
+    'WAKA_HUBDIN',
+  );
+  const today = getLocalDateString();
+  const students = await prisma.user.findMany({
+    where: { role: 'STUDENT', graduationYear: null },
+    select: {
+      id: true,
+      name: true,
+      studentClass: true,
+      attendances: {
+        where: { date: today },
+        select: {
+          checkInStatus: true,
+          checkOutStatus: true,
+          checkInTime: true,
+        },
+      },
+    },
+    orderBy: { name: 'asc' },
+  });
+
+  return {
+    date: today,
+    students: students.map((student) => ({
+      id: student.id,
+      name: student.name,
+      studentClass: student.studentClass,
+      attendance: student.attendances[0] ?? null,
+    })),
+  };
+}
+
+export async function getStudentDashboardBolos() {
+  await requireRole('STUDENT');
+  const today = getLocalDateString();
+  const students = await prisma.user.findMany({
+    where: {
+      role: 'STUDENT',
+      graduationYear: null,
+      attendances: {
+        some: { date: today, checkOutStatus: 'BOLOS' },
+      },
+    },
+    select: {
+      id: true,
+      name: true,
+      studentClass: true,
+    },
+    orderBy: { name: 'asc' },
+  });
+
+  return { date: today, students };
+}
+
 export async function submitStudentAttendance(data: {
   lat: number;
   lng: number;
