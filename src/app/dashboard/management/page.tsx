@@ -21,7 +21,7 @@ export default async function ManagementPage() {
   const currentUser = await prisma.user.findUnique({ where: { id: userId }, select: { role: true } });
   if (currentUser?.role !== 'ADMIN' && currentUser?.role !== 'TU') redirect('/dashboard');
 
-  const [students, teachers, demoStudentCount, demoTeacherCount, demoAccounts] = await Promise.all([
+  const [students, teachers, guruBkUsers, demoStudentCount, demoTeacherCount, demoAccounts] = await Promise.all([
     prisma.user.findMany({
       where: { role: 'STUDENT', graduationYear: null },
       select: {
@@ -44,6 +44,11 @@ export default async function ManagementPage() {
         createdAt: true,
         _count: { select: { coursesAsTeacher: true, classSchedules: true } },
       },
+      orderBy: { name: 'asc' },
+    }),
+    prisma.user.findMany({
+      where: { role: 'GURU_BK' },
+      select: { id: true, name: true, email: true, createdAt: true },
       orderBy: { name: 'asc' },
     }),
     prisma.user.count({ where: { ...demoAccountWhere, role: 'STUDENT' } }),
@@ -75,6 +80,12 @@ export default async function ManagementPage() {
         createdAt: formatJoinedDate(teacher.createdAt),
         courses: teacher._count.coursesAsTeacher,
         schedules: teacher._count.classSchedules,
+      }))}
+      guruBkUsers={guruBkUsers.map((user) => ({
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        createdAt: formatJoinedDate(user.createdAt),
       }))}
       demoAccounts={demoAccounts.map((account) => ({
         id: account.id,

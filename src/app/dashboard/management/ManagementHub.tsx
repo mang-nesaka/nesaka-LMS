@@ -4,7 +4,7 @@ import { useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { GraduationCap, ShieldCheck, Trash2, Users, QrCode, PhoneOff, School } from 'lucide-react';
-import { createTeacherAccount, clearDemoAccounts } from '@/app/actions/management';
+import { createTeacherAccount, createGuruBkAccount, clearDemoAccounts } from '@/app/actions/management';
 import ImportForm from '@/app/dashboard/students/ImportForm';
 import DemoDataImportForm from '@/app/dashboard/students/DemoDataImportForm';
 
@@ -28,6 +28,13 @@ interface TeacherRecord {
   schedules: number;
 }
 
+interface GuruBkRecord {
+  id: string;
+  name: string;
+  email: string;
+  createdAt: string;
+}
+
 interface DemoAccount {
   id: string;
   name: string;
@@ -39,22 +46,25 @@ interface DemoAccount {
 interface Props {
   students: StudentRecord[];
   teachers: TeacherRecord[];
+  guruBkUsers: GuruBkRecord[];
   demoAccounts: DemoAccount[];
   demoStudentCount: number;
   demoTeacherCount: number;
 }
 
-type Tab = 'students' | 'teachers' | 'demo';
+type Tab = 'students' | 'teachers' | 'guru-bk' | 'demo';
 
 export default function ManagementHub({
   students,
   teachers,
+  guruBkUsers,
   demoAccounts,
   demoStudentCount,
   demoTeacherCount,
 }: Props) {
   const router = useRouter();
   const teacherFormRef = useRef<HTMLFormElement>(null);
+  const guruBkFormRef = useRef<HTMLFormElement>(null);
   const [activeTab, setActiveTab] = useState<Tab>('students');
   const [query, setQuery] = useState('');
   const [isPending, setIsPending] = useState(false);
@@ -87,6 +97,21 @@ export default function ManagementHub({
     }
   }
 
+  async function handleCreateGuruBk(formData: FormData) {
+    setIsPending(true);
+    setNotice(null);
+    try {
+      await createGuruBkAccount(formData);
+      guruBkFormRef.current?.reset();
+      setNotice({ type: 'success', text: 'Akun Guru BK berhasil dibuat.' });
+      router.refresh();
+    } catch (error) {
+      setNotice({ type: 'error', text: error instanceof Error ? error.message : 'Gagal membuat akun Guru BK.' });
+    } finally {
+      setIsPending(false);
+    }
+  }
+
   async function handleClearDemoAccounts() {
     setIsPending(true);
     setNotice(null);
@@ -105,6 +130,7 @@ export default function ManagementHub({
   const tabs: Array<{ id: Tab; label: string; count: number; icon: typeof Users }> = [
     { id: 'students', label: 'Siswa', count: students.length, icon: Users },
     { id: 'teachers', label: 'Guru', count: teachers.length, icon: GraduationCap },
+    { id: 'guru-bk', label: 'Guru BK', count: guruBkUsers.length, icon: ShieldCheck },
     { id: 'demo', label: 'Akun Demo', count: demoAccountCount, icon: ShieldCheck },
   ];
 
@@ -236,6 +262,37 @@ export default function ManagementHub({
                 </tbody>
               </table>
             </div>
+          </div>
+        </section>
+      )}
+
+      {activeTab === 'guru-bk' && (
+        <section id="management-panel-guru-bk" role="tabpanel" aria-labelledby="management-tab-guru-bk" className="space-y-5">
+          <div className="rounded-xl border border-teal-200 bg-white p-5">
+            <div className="mb-4 flex items-center gap-2">
+              <ShieldCheck className="h-5 w-5 text-teal-700" />
+              <div><h2 className="font-semibold text-slate-900">Tambah akun Guru BK</h2><p className="text-xs text-slate-500">Role ini khusus untuk validasi dan tindak lanjut kasus perangkat presensi.</p></div>
+            </div>
+            <form ref={guruBkFormRef} action={handleCreateGuruBk} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <input name="name" required placeholder="Nama lengkap" aria-label="Nama lengkap Guru BK" className="rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+              <input name="email" required type="email" placeholder="Email login" aria-label="Email login Guru BK" className="rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+              <input name="password" required type="password" minLength={6} placeholder="Password (min. 6 karakter)" aria-label="Password awal Guru BK" className="rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+              <button disabled={isPending} className="min-h-10 rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-60">
+                {isPending ? 'Menyimpan...' : 'Buat akun Guru BK'}
+              </button>
+            </form>
+          </div>
+          <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+            <div className="border-b border-slate-100 p-4">
+              <h2 className="font-semibold text-slate-900">Daftar Guru BK</h2>
+              <p className="text-xs text-slate-500">{guruBkUsers.length} akun berwenang menindaklanjuti kasus presensi.</p>
+            </div>
+            {guruBkUsers.length ? guruBkUsers.map((user) => (
+              <div key={user.id} className="flex flex-wrap justify-between gap-2 border-b border-slate-100 px-4 py-3 last:border-0">
+                <div><p className="text-sm font-medium text-slate-900">{user.name}</p><p className="text-xs text-slate-500">{user.email}</p></div>
+                <p className="text-xs text-slate-400">Terdaftar {user.createdAt}</p>
+              </div>
+            )) : <p className="p-8 text-center text-sm text-slate-500">Belum ada akun Guru BK.</p>}
           </div>
         </section>
       )}

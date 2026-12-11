@@ -34,6 +34,31 @@ export async function createTeacherAccount(formData: FormData) {
   return { success: true };
 }
 
+export async function createGuruBkAccount(formData: FormData) {
+  await requireRole('ADMIN', 'TU');
+
+  const name = String(formData.get('name') ?? '').trim();
+  const email = String(formData.get('email') ?? '').trim().toLowerCase();
+  const password = String(formData.get('password') ?? '');
+  if (!name || !email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    throw new Error('Nama dan alamat email Guru BK harus valid.');
+  }
+  if (password.length < 6) throw new Error('Password Guru BK minimal 6 karakter.');
+
+  const existingUser = await prisma.user.findFirst({
+    where: { email: { equals: email, mode: 'insensitive' } },
+    select: { id: true },
+  });
+  if (existingUser) throw new Error('Email tersebut sudah digunakan.');
+
+  await prisma.user.create({
+    data: { name, email, password: await bcrypt.hash(password, 12), role: 'GURU_BK' },
+  });
+
+  revalidatePath('/dashboard/management');
+  return { success: true };
+}
+
 export async function assignStudentToClass(formData: FormData) {
   await requireRole('ADMIN', 'TU');
   const studentId = String(formData.get('studentId') ?? '');
