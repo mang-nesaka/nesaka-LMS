@@ -8,8 +8,8 @@ import { getStudentAttendanceSummary } from '@/app/actions/attendance';
 import StudentAttendanceRecap from './StudentAttendanceRecap';
 import { 
   BookOpen, Users, CheckCircle, Clock, Laptop, 
-  FileText, Plus, ChevronRight, AlertCircle, FileSpreadsheet,
-  Award, Play, ArrowRight, ShieldCheck, Download, Sparkles, ExternalLink
+  FileText, Plus, ChevronRight, AlertCircle,
+  Play, ArrowRight, Download
 } from 'lucide-react';
 
 
@@ -669,9 +669,6 @@ export default async function DashboardPage() {
                       <span>•</span>
                       <span>{ag.scheduledStartTime} - {ag.scheduledEndTime} WIB</span>
                     </div>
-                    <p className="text-[11px] text-slate-600 bg-white p-2 rounded-xl border border-slate-200/60 line-clamp-2">
-                      Materi: {ag.teachingMaterial}
-                    </p>
                   </div>
                 ))}
               </div>
