@@ -64,6 +64,15 @@ export default function DashboardShell({ user, children }: DashboardShellProps) 
       ];
     }
 
+    if (user.role === 'GURU_BK') {
+      return [
+        { name: 'Dashboard Guru BK', href: '/dashboard', icon: LayoutDashboard },
+        { name: 'Validasi Perangkat Presensi', href: '/dashboard/bk/device-incidents', icon: AlertCircle },
+        { name: 'Profil Saya', href: '/dashboard/profile', icon: IdCard },
+        { name: 'Pengaturan Akun', href: '/dashboard/settings', icon: Settings },
+      ];
+    }
+
     if (user.role === 'WALI_KELAS') {
       return [
         { name: 'Dashboard Wali Kelas', href: '/dashboard', icon: LayoutDashboard },
@@ -205,6 +214,13 @@ export default function DashboardShell({ user, children }: DashboardShellProps) 
           badgeText: 'Guru Pengajar',
           badgeClass: 'bg-purple-50 text-purple-700 border-purple-200',
           avatarGrad: 'from-purple-500 to-indigo-600',
+        };
+      case 'GURU_BK':
+        return {
+          portalTitle: 'Portal Guru Bimbingan dan Konseling',
+          badgeText: 'Guru BK',
+          badgeClass: 'bg-teal-50 text-teal-800 border-teal-200',
+          avatarGrad: 'from-teal-600 to-emerald-700',
         };
       case 'WALI_KELAS':
         return {

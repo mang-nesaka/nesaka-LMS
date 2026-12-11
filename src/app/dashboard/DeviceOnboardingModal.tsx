@@ -1,19 +1,19 @@
 "use client";
 
-import { useEffect, useState } from 'react';
+import { startTransition, useEffect, useState } from 'react';
 import { 
   Bell, 
   MapPin, 
   Camera, 
-  Download, 
   CheckCircle2, 
   AlertCircle, 
   Sparkles, 
   X, 
   ShieldCheck,
-  ChevronRight,
   Smartphone
 } from 'lucide-react';
+import { registerStudentAttendanceDevice } from '@/app/actions/attendanceSecurity';
+import { getStudentAttendanceDeviceId } from '@/lib/studentDeviceId';
 
 interface InstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -43,52 +43,57 @@ export default function DeviceOnboardingModal({ userRole }: { userRole?: string 
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   useEffect(() => {
-    setMounted(true);
-
-    // Cek apakah user sudah pernah menyelesaikan atau menutup onboarding di browser ini
-    const dismissed = localStorage.getItem('nesaka_device_onboarded');
-    
-    // Cek mode standalone (apakah PWA sudah terinstall)
-    const isStandalone = window.matchMedia('(display-mode: standalone)').matches ||
-      (navigator as Navigator & { standalone?: boolean }).standalone === true;
-    if (isStandalone) setPwaInstalled(true);
-
-    // Cek izin notifikasi saat ini
-    if (typeof window !== 'undefined' && 'Notification' in window) {
-      if (Notification.permission === 'granted') setNotifGranted(true);
-    }
-
-    // Tangkap event install PWA
     const handleBeforeInstall = (e: Event) => {
       e.preventDefault();
       setInstallPrompt(e as InstallPromptEvent);
     };
     window.addEventListener('beforeinstallprompt', handleBeforeInstall);
+    let onboardingTimer: ReturnType<typeof setTimeout> | null = null;
+    const initializeTimer = setTimeout(() => {
+      setMounted(true);
 
-    // Periksa status izin navigator.permissions jika didukung
-    if (navigator.permissions && navigator.permissions.query) {
-      navigator.permissions.query({ name: 'geolocation' }).then((res) => {
-        if (res.state === 'granted') setGeoGranted(true);
-      }).catch(() => {});
+      if (userRole === 'STUDENT') {
+        try {
+          const deviceId = getStudentAttendanceDeviceId();
+          if (deviceId) {
+            startTransition(() => {
+              void registerStudentAttendanceDevice(deviceId).catch(() => {});
+            });
+          }
+        } catch {
+          // The attendance page will report if browser storage is unavailable.
+        }
+      }
 
-      navigator.permissions.query({ name: 'camera' as PermissionName }).then((res) => {
-        if (res.state === 'granted') setCameraGranted(true);
-      }).catch(() => {});
-    }
+      const dismissed = localStorage.getItem('nesaka_device_onboarded');
+      const isStandalone = window.matchMedia('(display-mode: standalone)').matches ||
+        (navigator as Navigator & { standalone?: boolean }).standalone === true;
+      if (isStandalone) setPwaInstalled(true);
 
-    // Jika belum pernah diselesaikan dan setidaknya ada izin yang belum aktif, tampilkan modal
-    if (!dismissed) {
-      // Delay sedikit agar halaman dashboard selesai render
-      const timer = setTimeout(() => {
-        setIsOpen(true);
-      }, 1000);
-      return () => clearTimeout(timer);
-    }
+      if ('Notification' in window && Notification.permission === 'granted') {
+        setNotifGranted(true);
+      }
+
+      if (navigator.permissions?.query) {
+        navigator.permissions.query({ name: 'geolocation' }).then((res) => {
+          if (res.state === 'granted') setGeoGranted(true);
+        }).catch(() => {});
+        navigator.permissions.query({ name: 'camera' as PermissionName }).then((res) => {
+          if (res.state === 'granted') setCameraGranted(true);
+        }).catch(() => {});
+      }
+
+      if (!dismissed) {
+        onboardingTimer = setTimeout(() => setIsOpen(true), 1000);
+      }
+    }, 0);
 
     return () => {
+      clearTimeout(initializeTimer);
+      if (onboardingTimer) clearTimeout(onboardingTimer);
       window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
     };
-  }, []);
+  }, [userRole]);
 
   if (!mounted || !isOpen) return null;
 

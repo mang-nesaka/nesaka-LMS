@@ -31,7 +31,7 @@ export default async function AttendancePage() {
     redirect('/dashboard');
   }
 
-  const { attendance, setting, today } = await getStudentTodayAttendance();
+  const { attendance, setting, today, securityRestriction } = await getStudentTodayAttendance();
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
@@ -62,6 +62,7 @@ export default async function AttendancePage() {
       <StudentAttendanceClient
         student={currentUser}
         attendance={attendance}
+        securityRestriction={securityRestriction}
         setting={setting}
         today={today}
       />

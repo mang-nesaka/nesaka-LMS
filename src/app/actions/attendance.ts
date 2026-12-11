@@ -15,6 +15,11 @@ import {
 } from '@/lib/attendance';
 import { requireRole } from '@/lib/auth';
 import { buildStudentAttendanceSummary, getStudentAttendanceDateRanges } from '@/lib/studentAttendanceSummary';
+import {
+  checkAndRegisterAttendanceDevice,
+  formatAttendanceDeviceRestriction,
+  getAttendanceDeviceRestriction,
+} from '@/lib/attendanceDeviceSecurity';
 
 
 // Format local date YYYY-MM-DD
@@ -115,7 +120,7 @@ export async function updateSchoolSetting(formData: FormData) {
 export async function getStudentTodayAttendance() {
   const { id: studentId } = await requireRole('STUDENT');
   const dateStr = getLocalDateString();
-  const attendance = await prisma.studentAttendance.findUnique({
+  const [attendance, restriction] = await Promise.all([prisma.studentAttendance.findUnique({
     where: {
       studentId_date: {
         studentId,
@@ -132,11 +137,22 @@ export async function getStudentTodayAttendance() {
       checkOutTime: true,
       checkOutStatus: true,
     },
-  });
+  }), getAttendanceDeviceRestriction(studentId)]);
 
   const setting = await getSchoolSetting();
 
-  return { attendance, setting, today: dateStr };
+  return {
+    attendance,
+    setting,
+    today: dateStr,
+    securityRestriction: restriction?.lockUntil
+      ? {
+          level: restriction.level,
+          lockUntil: restriction.lockUntil,
+          message: formatAttendanceDeviceRestriction(restriction.lockUntil),
+        }
+      : null,
+  };
 }
 
 export async function getStudentAttendanceSummary() {
@@ -158,12 +174,16 @@ export async function submitStudentAttendance(data: {
   lat: number;
   lng: number;
   photoBase64: string;
+  deviceId: string;
 }) {
   const { id: studentId } = await requireRole('STUDENT');
-  const { lat, lng, photoBase64 } = data;
+  const { lat, lng, photoBase64, deviceId } = data;
   if (!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(photoBase64) || photoBase64.length > 1_400_000) {
     throw new Error('Foto presensi tidak valid atau terlalu besar.');
   }
+  const deviceCheck = await checkAndRegisterAttendanceDevice(studentId, deviceId);
+  if (!deviceCheck.allowed) return { error: deviceCheck.error };
+
   const dateStr = getLocalDateString();
   const existingAttendance = await prisma.studentAttendance.findUnique({
     where: { studentId_date: { studentId, date: dateStr } },
@@ -222,6 +242,9 @@ export async function submitStudentAttendance(data: {
       checkInLateMinutes = currentTotalMinutes - lateTotalMinutes;
     }
 
+    const approvalCheck = await checkAndRegisterAttendanceDevice(studentId, deviceId, true);
+    if (!approvalCheck.allowed) return { error: approvalCheck.error };
+
     await prisma.studentAttendance.upsert({
       where: {
         studentId_date: {
@@ -269,6 +292,9 @@ export async function submitStudentAttendance(data: {
     if (currentTotalMinutes < outTotalMinutes) {
       checkOutStatus = 'BOLOS'; // Siswa pulang sebelum jam 15:00
     }
+
+    const approvalCheck = await checkAndRegisterAttendanceDevice(studentId, deviceId, true);
+    if (!approvalCheck.allowed) return { error: approvalCheck.error };
 
     await prisma.studentAttendance.upsert({
       where: {

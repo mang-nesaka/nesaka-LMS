@@ -11,6 +11,7 @@ import {
 } from '@/lib/nonSmartphoneAttendance';
 import { normalizeNumericStudentIdentifier } from '@/lib/studentIdentifier';
 import { getNextAttendanceType } from '@/lib/attendance';
+import { formatAttendanceDeviceRestriction, getAttendanceDeviceRestriction } from '@/lib/attendanceDeviceSecurity';
 
 function getLocalDateString(): string {
   const now = new Date();
@@ -117,6 +118,11 @@ export async function scanStudentBarcodeByTu(data: {
     return {
       error: `Siswa tidak ditemukan untuk barcode/kode "${barcodeOrIdentifier}". Pastikan barcode atau NISN/NIS siswa sesuai.`,
     };
+  }
+
+  const restriction = await getAttendanceDeviceRestriction(student.id);
+  if (restriction?.lockUntil) {
+    return { error: formatAttendanceDeviceRestriction(restriction.lockUntil) };
   }
 
   const dateStr = getLocalDateString();

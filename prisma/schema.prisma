@@ -15,7 +15,7 @@ model User {
   name         String
   email        String   @unique
   password     String
-  role         String   @default("STUDENT") // "ADMIN", "TEACHER", "STUDENT", "TU", "WALI_KELAS", "WAKA_KURIKULUM", "WAKA_KESISWAAN", "WAKA_SARPRAS", "WAKA_HUBDIN", "KEPSEK"
+  role         String   @default("STUDENT") // "ADMIN", "TEACHER", "STUDENT", "TU", "GURU_BK", "WALI_KELAS", "WAKA_KURIKULUM", "WAKA_KESISWAAN", "WAKA_SARPRAS", "WAKA_HUBDIN", "KEPSEK"
   avatarUrl    String?  @db.Text
   classroomId  String?
   homeroomClassId String? @unique
@@ -37,6 +37,10 @@ model User {
   examResults        ExamResult[]
   documents          StudentDocument[]
   attendances        StudentAttendance[]
+  attendanceDevices  StudentAttendanceDevice[] @relation("AttendanceDeviceOwner")
+  attendanceDeviceIncidentsAsActor AttendanceDeviceIncident[] @relation("AttendanceIncidentActor")
+  attendanceDeviceIncidentsAsOwner AttendanceDeviceIncident[] @relation("AttendanceIncidentDeviceOwner")
+  attendanceDeviceIncidentsReviewed AttendanceDeviceIncident[] @relation("AttendanceIncidentReviewer")
   teacherAgendas     TeacherClassAgenda[]
   classSchedules     ClassTeachingSchedule[]
   correctionRequests DataCorrectionRequest[]
@@ -313,6 +317,45 @@ model StudentAttendance {
   student             User      @relation(fields: [studentId], references: [id], onDelete: Cascade)
 
   @@unique([studentId, date])
+}
+
+model StudentAttendanceDevice {
+  id          String   @id @default(cuid())
+  deviceId    String   @unique
+  studentId   String
+  firstSeenAt DateTime @default(now())
+  lastSeenAt  DateTime @default(now())
+
+  student User @relation("AttendanceDeviceOwner", fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@index([studentId])
+}
+
+model AttendanceDeviceIncident {
+  id                    String   @id @default(cuid())
+  deviceId              String
+  actorStudentId        String
+  deviceOwnerStudentId  String
+  incidentType          String   @default("CROSS_ACCOUNT")
+  level                 String   @default("COOLDOWN")
+  status                String   @default("PENDING")
+  lockUntil             DateTime?
+  locksDeviceOwner      Boolean  @default(false)
+  allowOneUse           Boolean  @default(false)
+  approvalConsumedAt    DateTime?
+  resolutionNote        String?  @db.Text
+  resolvedById          String?
+  createdAt             DateTime @default(now())
+  resolvedAt            DateTime?
+
+  actor       User  @relation("AttendanceIncidentActor", fields: [actorStudentId], references: [id], onDelete: Cascade)
+  deviceOwner User  @relation("AttendanceIncidentDeviceOwner", fields: [deviceOwnerStudentId], references: [id], onDelete: Cascade)
+  resolvedBy  User? @relation("AttendanceIncidentReviewer", fields: [resolvedById], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([deviceId, createdAt])
+  @@index([actorStudentId, lockUntil])
+  @@index([deviceOwnerStudentId, lockUntil])
 }
 
 model Classroom {

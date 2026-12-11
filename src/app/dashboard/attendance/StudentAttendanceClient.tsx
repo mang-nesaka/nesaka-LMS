@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Camera, MapPin, CheckCircle, AlertTriangle, Clock, RefreshCw, ShieldAlert } from 'lucide-react';
 import { submitStudentAttendance } from '@/app/actions/attendance';
 import { getNextAttendanceType } from '@/lib/attendance';
+import { getStudentAttendanceDeviceId } from '@/lib/studentDeviceId';
 
 interface Props {
   student: {
@@ -20,6 +21,11 @@ interface Props {
     checkOutTime: Date | null;
     checkOutStatus: string | null;
   } | null;
+  securityRestriction: {
+    level: string;
+    lockUntil: Date;
+    message: string;
+  } | null;
   setting: {
     schoolName: string;
     schoolLat: number;
@@ -32,7 +38,7 @@ interface Props {
   today: string;
 }
 
-export default function StudentAttendanceClient({ student, attendance, setting, today }: Props) {
+export default function StudentAttendanceClient({ student, attendance, securityRestriction, setting, today }: Props) {
   const router = useRouter();
   const [photo, setPhoto] = useState<string | null>(null);
   const [isCameraActive, setIsCameraActive] = useState(false);
@@ -190,10 +196,16 @@ export default function StudentAttendanceClient({ student, attendance, setting, 
     setSubmitMessage(null);
 
     try {
+      const deviceId = getStudentAttendanceDeviceId();
+      if (!deviceId) {
+        setSubmitMessage({ type: 'error', text: 'Identitas perangkat tidak tersedia. Periksa penyimpanan browser lalu muat ulang halaman.' });
+        return;
+      }
       const res = await submitStudentAttendance({
         lat: location.lat,
         lng: location.lng,
         photoBase64: capturedPhoto,
+        deviceId,
       });
 
       if (res.error) {
@@ -211,7 +223,7 @@ export default function StudentAttendanceClient({ student, attendance, setting, 
   };
 
   const isWithinRadius = distance !== null && distance <= setting.radiusMeters;
-  const nextAttendanceType = getNextAttendanceType(attendance);
+  const nextAttendanceType = securityRestriction ? null : getNextAttendanceType(attendance);
   const nextAttendanceLabel = nextAttendanceType === 'IN' ? 'MASUK' : 'PULANG';
 
   return (
@@ -363,10 +375,18 @@ export default function StudentAttendanceClient({ student, attendance, setting, 
             </div>
           )}
 
+          {securityRestriction && (
+            <div role="alert" className="rounded-2xl border border-amber-200 bg-amber-50 p-3.5 text-xs font-semibold text-amber-900">
+              {securityRestriction.message} Validasi dan tindak lanjut dilakukan oleh Guru BK.
+            </div>
+          )}
+
           {nextAttendanceType ? (
             <p className="text-[11px] text-slate-400 text-center italic">
               Foto langsung dikirim sebagai presensi {nextAttendanceLabel.toLowerCase()}. GPS tetap harus berada dalam radius sekolah.
             </p>
+          ) : securityRestriction ? (
+            <p className="text-[11px] text-amber-800 text-center font-semibold">Presensi sementara tidak tersedia sampai kasus ditinjau Guru BK atau masa pembatasan berakhir.</p>
           ) : (
             <p className="text-[11px] text-emerald-700 text-center font-semibold">
               Presensi masuk dan pulang hari ini sudah tercatat.

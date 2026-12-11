@@ -29,6 +29,8 @@ export default async function DashboardPage() {
     redirect('/login');
   }
 
+  if (currentUser.role === 'GURU_BK') redirect('/dashboard/bk/device-incidents');
+
   // ==========================================
   // TAMPILAN DASHBOARD SISWA
   // ==========================================
