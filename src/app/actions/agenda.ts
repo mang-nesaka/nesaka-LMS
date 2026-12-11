@@ -153,11 +153,9 @@ function getLocalDayOfWeek(): number {
 
 export async function scanBarcodeAndSubmitAgenda(data: {
   barcodeCode: string;
-  teachingMaterial: string;   // Materi yang diajarkan
-  notes?: string;
 }) {
   const teacher = await requireRole('TEACHER');
-  const { barcodeCode, teachingMaterial, notes } = data;
+  const { barcodeCode } = data;
   const todayStr = getLocalDateString();
   const schedules = await prisma.classTeachingSchedule.findMany({
     where: {
@@ -190,7 +188,6 @@ export async function scanBarcodeAndSubmitAgenda(data: {
   });
   if (existingAgenda) return { error: 'Jadwal ini sudah discan hari ini.' };
 
-  if (!teachingMaterial.trim()) return { error: 'Materi pembelajaran wajib diisi.' };
   const { classroom } = schedule;
   const { subject, startTime: scheduledStartTime, endTime: scheduledEndTime } = schedule;
 
@@ -226,8 +223,7 @@ export async function scanBarcodeAndSubmitAgenda(data: {
       scanTime: now,
       isLate,
       lateMinutes,
-      teachingMaterial,
-      notes,
+      teachingMaterial: '',
       date: todayStr,
     },
     include: {

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { BrowserMultiFormatReader, type IScannerControls } from '@zxing/browser';
-import { QrCode, BookOpen, AlertTriangle, CheckCircle, School, FileText, Check, Camera, X } from 'lucide-react';
+import { QrCode, BookOpen, AlertTriangle, CheckCircle, School, FileText, Camera, X } from 'lucide-react';
 import { scanBarcodeAndSubmitAgenda } from '@/app/actions/agenda';
 
 interface ClassSchedule {
@@ -21,7 +21,6 @@ interface AgendaRow {
   subject: string;
   isLate: boolean;
   lateMinutes: number;
-  teachingMaterial: string;
   scheduledStartTime: string;
   scheduledEndTime: string;
   scanTime: Date | string;
@@ -29,8 +28,6 @@ interface AgendaRow {
 
 export default function TeacherAgendaClient({ schedules, initialAgendas }: { schedules: ClassSchedule[]; initialAgendas: AgendaRow[] }) {
   const [barcodeCode, setBarcodeCode] = useState('');
-  const [teachingMaterial, setTeachingMaterial] = useState('');
-  const [notes, setNotes] = useState('');
   const [isScanning, setIsScanning] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [resultMessage, setResultMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -47,6 +44,31 @@ export default function TeacherAgendaClient({ schedules, initialAgendas }: { sch
 
   useEffect(() => () => scannerControlsRef.current?.stop(), []);
 
+  const handleScanCode = async (code: string) => {
+    setBarcodeCode(code);
+    setIsSubmitting(true);
+    setResultMessage(null);
+
+    try {
+      const res = await scanBarcodeAndSubmitAgenda({ barcodeCode: code });
+      if (res.error) {
+        setResultMessage({ type: 'error', text: res.error });
+      } else {
+        setResultMessage({ type: 'success', text: res.message || 'Kehadiran mengajar berhasil disimpan.' });
+        if (res.agenda) {
+          setAgendas((current) => [res.agenda!, ...current]);
+        }
+      }
+    } catch (error) {
+      setResultMessage({
+        type: 'error',
+        text: error instanceof Error ? error.message : 'Terjadi kesalahan saat memproses scan.',
+      });
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   const startScanner = async () => {
     if (!videoRef.current) return;
     hasScannedRef.current = false;
@@ -61,11 +83,11 @@ export default function TeacherAgendaClient({ schedules, initialAgendas }: { sch
           scannerControlsRef.current = currentControls;
           if (!result || hasScannedRef.current) return;
           hasScannedRef.current = true;
-          setBarcodeCode(result.getText());
-          setResultMessage({ type: 'success', text: 'QR ruang terbaca. Isi materi lalu simpan agenda.' });
+          const code = result.getText().trim();
           currentControls.stop();
           scannerControlsRef.current = null;
           setIsScanning(false);
+          if (code) void handleScanCode(code);
         },
       );
       scannerControlsRef.current = controls;
@@ -78,55 +100,13 @@ export default function TeacherAgendaClient({ schedules, initialAgendas }: { sch
     }
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!barcodeCode) {
-      setResultMessage({ type: 'error', text: 'Scan QR ruang kelas terlebih dahulu.' });
-      return;
-    }
-    if (!teachingMaterial.trim()) {
-      setResultMessage({ type: 'error', text: 'Materi yang diajarkan wajib diisi.' });
-      return;
-    }
-
-    setIsSubmitting(true);
-    setResultMessage(null);
-
-    try {
-      const res = await scanBarcodeAndSubmitAgenda({
-        barcodeCode,
-        teachingMaterial,
-        notes,
-      });
-
-      if (res.error) {
-        setResultMessage({ type: 'error', text: res.error });
-      } else {
-        setResultMessage({ type: 'success', text: res.message || 'Agenda berhasil disimpan.' });
-        if (res.agenda) {
-          setAgendas([res.agenda, ...agendas]);
-        }
-        setBarcodeCode('');
-        setTeachingMaterial('');
-        setNotes('');
-      }
-    } catch (err) {
-      setResultMessage({
-        type: 'error',
-        text: err instanceof Error ? err.message : 'Terjadi kesalahan saat memproses agenda.',
-      });
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-      {/* Form Scan & Pengisian Agenda (2 Kolom) */}
+      {/* Form Scan Agenda (2 Kolom) */}
       <div className="lg:col-span-2 bg-white rounded-3xl p-6 sm:p-8 shadow-sm border border-slate-200 space-y-6">
         <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
           <QrCode className="w-5 h-5 text-emerald-600" />
-          <span>Form Scan Barcode Kelas & Agenda Mengajar</span>
+          <span>Scan Barcode Kelas</span>
         </h2>
 
         {resultMessage && (
@@ -146,7 +126,7 @@ export default function TeacherAgendaClient({ schedules, initialAgendas }: { sch
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <div className="space-y-4">
           <section className="rounded-xl border border-slate-200 p-4 space-y-2">
             <h3 className="text-xs font-bold uppercase tracking-wide text-slate-700">Jadwal Hari Ini</h3>
             {schedules.length ? schedules.map((schedule) => {
@@ -190,45 +170,12 @@ export default function TeacherAgendaClient({ schedules, initialAgendas }: { sch
           <p className="text-[11px] text-amber-700 bg-amber-50 p-2 rounded-xl border border-amber-200">
             ⚠️ Sistem otomatis mencatat waktu saat ini. Jika Anda memindai barcode melewati jadwal mulai, sistem akan merekam menit keterlambatan Anda.
           </p>
-
-          {/* Materi yang diajarkan */}
-          <div>
-            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-              Materi Pelajaran yang Diajarkan Hari Ini
-            </label>
-            <textarea
-              required
-              rows={3}
-              value={teachingMaterial}
-              onChange={(e) => setTeachingMaterial(e.target.value)}
-              placeholder="Tuliskan pokok bahasan, bab materi, atau kegiatan pembelajaran yang disampaikan di kelas..."
-              className="w-full px-4 py-2.5 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none"
-            />
-          </div>
-
-          {/* Catatan / Keterangan Kelas */}
-          <div>
-            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-              Catatan / Kejadian di Kelas (Opsional)
-            </label>
-            <input
-              type="text"
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="Contoh: Siswa aktif, proyektor sempat bermasalah, tugas dikumpulkan di LMS"
-              className="w-full px-4 py-2.5 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none"
-            />
-          </div>
-
-          <button
-            type="submit"
-            disabled={isSubmitting}
-            className="w-full py-3.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-bold rounded-2xl text-sm shadow-md transition-all flex items-center justify-center gap-2 hover:scale-[1.01]"
-          >
-            <Check className="w-5 h-5" />
-            <span>{isSubmitting ? 'Menyimpan Agenda...' : 'SCAN & SIMPAN AGENDA MENGAJAR'}</span>
-          </button>
-        </form>
+          {isSubmitting && (
+            <p role="status" className="text-center text-sm font-semibold text-emerald-700">
+              QR terbaca. Menyimpan kehadiran mengajar...
+            </p>
+          )}
+        </div>
       </div>
 
       {/* Riwayat Agenda Guru Hari Ini (1 Kolom) */}
@@ -260,10 +207,6 @@ export default function TeacherAgendaClient({ schedules, initialAgendas }: { sch
                   </div>
 
                   <p className="text-xs font-semibold text-slate-900">{a.subject}</p>
-                  <p className="text-[11px] text-slate-600 bg-white p-2 rounded-xl border border-slate-100 line-clamp-2">
-                    {a.teachingMaterial}
-                  </p>
-
                   <div className="flex justify-between items-center text-[10px] text-slate-400 pt-1">
                     <span>
                       Jadwal: {a.scheduledStartTime} - {a.scheduledEndTime}
