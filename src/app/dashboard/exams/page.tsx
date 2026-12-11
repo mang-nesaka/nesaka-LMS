@@ -3,11 +3,11 @@ export const instant = false;
 import { prisma } from '@/lib/prisma';
 import { getSessionUserId } from '@/lib/auth';
 import Link from 'next/link';
-import { deleteExam, publishExam } from '@/app/actions/exam';
+import { deleteExam, publishExam, toggleExamBrowserRequirement } from '@/app/actions/exam';
 import CreateExamModal from './CreateExamModal';
 import { 
   Laptop, Clock, FileQuestion, Users, AlertTriangle, 
-  CheckCircle2, Play, Trash2, ExternalLink, ShieldAlert, Award, ChevronRight
+  CheckCircle2, Play, Trash2, ExternalLink, ShieldAlert, ShieldCheck, Smartphone, ChevronRight
 } from 'lucide-react';
 
 
@@ -150,9 +150,8 @@ export default async function ExamsPage() {
               <div className="space-y-1.5 text-sm">
                 <h4 className="font-bold text-amber-950">Aturan Keamanan Sistem CBT (Anti-Kecurangan)</h4>
                 <ul className="list-disc list-inside text-xs sm:text-sm text-amber-800 space-y-1">
-                  <li>Mode layar penuh dan pencegah layar tidur digunakan jika didukung browser smartphone.</li>
-                  <li>Jangan berpindah aplikasi/tab, membuka split-screen, atau meninggalkan halaman ujian.</li>
-                  <li>Aktifkan Jangan Ganggu dan tutup aplikasi lain sebelum mulai; tombol sistem dan screenshot tidak dapat diblokir browser.</li>
+                  <li>Mode layar penuh, kunci layar Exam Browser, acak soal & opsi, serta proteksi anti-AI aktif selama ujian berlangsung.</li>
+                  <li>Jangan berpindah aplikasi/tab, membuka split-screen, floating app, atau asisten layar.</li>
                   <li><strong>Dua pelanggaran terdeteksi akan mengumpulkan jawaban secara otomatis.</strong></li>
                 </ul>
               </div>
@@ -181,9 +180,17 @@ export default async function ExamsPage() {
                   >
                     <div>
                       <div className="flex justify-between items-start gap-2 mb-3">
-                        <span className="px-3 py-1 bg-indigo-50 text-indigo-700 rounded-full text-xs font-semibold">
-                          {exam.course.title}
-                        </span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="px-3 py-1 bg-indigo-50 text-indigo-700 rounded-full text-xs font-semibold">
+                            {exam.course.title}
+                          </span>
+                          {exam.requireExamBrowser && (
+                            <span className="px-2.5 py-1 bg-violet-50 text-violet-700 border border-violet-200 rounded-full text-[11px] font-semibold inline-flex items-center gap-1">
+                              <Smartphone className="w-3 h-3" />
+                              Wajib Exam Browser
+                            </span>
+                          )}
+                        </div>
                         {hasTaken ? (
                           <span className="px-2.5 py-1 bg-emerald-100 text-emerald-800 rounded-full text-xs font-bold flex items-center gap-1">
                             <CheckCircle2 className="w-3.5 h-3.5" />
@@ -344,13 +351,17 @@ export default async function ExamsPage() {
                   >
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div>
-                        <div className="flex items-center gap-2 mb-1">
+                        <div className="flex flex-wrap items-center gap-2 mb-1">
                           <span className="px-3 py-0.5 bg-indigo-50 text-indigo-700 rounded-full text-xs font-semibold">
                             {exam.course.title}
                           </span>
                           {canManagePublication && <span className={`px-2.5 py-1 rounded-full text-xs font-semibold ${exam.isPublished ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
                             {exam.isPublished ? 'Dipublikasikan' : 'Menunggu publikasi'}
                           </span>}
+                          <span className={`px-2.5 py-1 rounded-full text-xs font-semibold inline-flex items-center gap-1 ${exam.requireExamBrowser ? 'bg-violet-50 text-violet-700 border border-violet-200' : 'bg-slate-100 text-slate-600'}`}>
+                            <ShieldCheck className="w-3.5 h-3.5" />
+                            {exam.requireExamBrowser ? 'Wajib APK Exam Browser' : 'Browser Bebas'}
+                          </span>
                           <span className="text-xs text-slate-400">
                             Dibuat:{' '}
                             {new Date(exam.createdAt).toLocaleDateString('id-ID', {
@@ -367,7 +378,23 @@ export default async function ExamsPage() {
                         )}
                       </div>
 
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {(canManagePublication || (currentUser?.role === 'TEACHER' && !exam.isPublished)) && (
+                          <form action={toggleExamBrowserRequirement}>
+                            <input type="hidden" name="id" value={exam.id} />
+                            <button
+                              type="submit"
+                              className={`px-3 py-2 text-xs font-semibold rounded-xl border transition-colors ${
+                                exam.requireExamBrowser
+                                  ? 'bg-violet-50 border-violet-200 text-violet-700 hover:bg-violet-100'
+                                  : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                              }`}
+                              title="Ubah kewajiban APK Exam Browser untuk ujian ini"
+                            >
+                              {exam.requireExamBrowser ? 'Mode: Wajib Exam Browser' : 'Mode: Browser Bebas'}
+                            </button>
+                          </form>
+                        )}
                         {canManagePublication && !exam.isPublished && <form action={publishExam}>
                           <input type="hidden" name="id" value={exam.id} />
                           <button type="submit" className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-xl transition-colors">
@@ -457,6 +484,11 @@ export default async function ExamsPage() {
                                   </td>
                                   <td className="py-2.5 text-slate-600">
                                     {res.totalCorrect} dari {res.totalQuestions} soal
+                                    {typeof res.durationSeconds === 'number' && (
+                                      <span className="block text-[11px] text-slate-400">
+                                        Durasi: {Math.floor(res.durationSeconds / 60)}m {res.durationSeconds % 60}d
+                                      </span>
+                                    )}
                                   </td>
                                   <td className="py-2.5">
                                     {res.violationsCount === 0 ? (

@@ -1,9 +1,28 @@
 "use server";
 
 import { prisma } from '@/lib/prisma';
+import type { Prisma } from '@prisma/client';
 import { revalidatePath } from 'next/cache';
+import { cookies, headers } from 'next/headers';
 import { requireRole } from '@/lib/auth';
+import {
+  EXAMBRO_COOKIE_NAME,
+  EXAMBRO_HEADER_NAME,
+  verifyExamBrowserRequest,
+} from '@/lib/exambro';
 import ExcelJS from 'exceljs';
+
+export async function assertExamBrowserAccess(requireExamBrowser: boolean) {
+  if (!requireExamBrowser) return;
+
+  const [headerStore, cookieStore] = await Promise.all([headers(), cookies()]);
+  const userAgent = headerStore.get('user-agent');
+  const token = headerStore.get(EXAMBRO_HEADER_NAME) ?? cookieStore.get(EXAMBRO_COOKIE_NAME)?.value ?? null;
+  const verification = verifyExamBrowserRequest({ userAgent, token });
+  if (!verification.valid) {
+    throw new Error(verification.reason || 'Ujian ini wajib dibuka menggunakan APK Exam Browser Nesaka.');
+  }
+}
 
 
 export async function createExamFromExcel(formData: FormData) {
@@ -16,6 +35,10 @@ export async function createExamFromExcel(formData: FormData) {
     ? requestedDuration
     : 60;
   const description = (formData.get('description') as string)?.trim();
+  const hasRequireFlag = formData.get('requireExamBrowserPresent') === '1';
+  const requireExamBrowser = hasRequireFlag
+    ? formData.get('requireExamBrowser') === 'on' || formData.get('requireExamBrowser') === 'true'
+    : formData.get('requireExamBrowser') !== 'false';
   const file = formData.get('file') as File;
 
   if (!title || !courseId) {
@@ -128,6 +151,7 @@ export async function createExamFromExcel(formData: FormData) {
       description: description || `Ujian CBT ${questionsToCreate.length} butir soal`,
       durationMinutes,
       isPublished: false,
+      requireExamBrowser,
       questions: {
         create: questionsToCreate,
       },
@@ -184,6 +208,149 @@ export async function deleteExam(formData: FormData) {
   revalidatePath('/dashboard/exams');
 }
 
+export async function toggleExamBrowserRequirement(formData: FormData) {
+  const currentUser = await requireRole('ADMIN', 'TU', 'WAKA_KURIKULUM', 'TEACHER');
+
+  const examId = formData.get('id');
+  if (typeof examId !== 'string' || !examId) throw new Error('ID ujian tidak valid.');
+
+  const exam = await prisma.exam.findUnique({
+    where: { id: examId },
+    select: { id: true, isPublished: true, requireExamBrowser: true, course: { select: { teacherId: true } } },
+  });
+  if (!exam) throw new Error('Ujian tidak ditemukan.');
+  if (currentUser.role === 'TEACHER') {
+    if (exam.course.teacherId !== currentUser.id) {
+      throw new Error('Anda hanya dapat mengubah pengaturan ujian di kelas Anda.');
+    }
+    if (exam.isPublished) {
+      throw new Error('Pengaturan ujian yang sudah dipublikasikan hanya dapat diubah oleh Admin/TU/Waka Kurikulum.');
+    }
+  }
+
+  await prisma.exam.update({
+    where: { id: examId },
+    data: { requireExamBrowser: !exam.requireExamBrowser },
+  });
+
+  revalidatePath('/dashboard/exams');
+  revalidatePath(`/dashboard/exams/${examId}`);
+}
+
+export async function startExamSessionAction(examId: string) {
+  const { id: userId } = await requireRole('STUDENT');
+  if (!examId) throw new Error('ID ujian tidak valid.');
+
+  const existingResult = await prisma.examResult.findUnique({
+    where: { examId_studentId: { examId, studentId: userId } },
+    select: { id: true },
+  });
+  if (existingResult) throw new Error('Ujian ini sudah pernah dikumpulkan.');
+
+  const exam = await prisma.exam.findUnique({
+    where: { id: examId },
+    select: {
+      isPublished: true,
+      durationMinutes: true,
+      requireExamBrowser: true,
+      course: {
+        select: {
+          enrollments: {
+            where: { studentId: userId },
+            select: { id: true },
+            take: 1,
+          },
+        },
+      },
+    },
+  });
+  if (!exam?.isPublished) throw new Error('Ujian ini belum dipublikasikan.');
+  if (!exam.course.enrollments.length) throw new Error('Anda tidak terdaftar pada kelas ujian ini.');
+
+  await assertExamBrowserAccess(exam.requireExamBrowser);
+
+  const session = await prisma.examSession.upsert({
+    where: { examId_studentId: { examId, studentId: userId } },
+    update: {},
+    create: {
+      examId,
+      studentId: userId,
+    },
+    select: {
+      startedAt: true,
+      violationsCount: true,
+    },
+  });
+
+  const nowMs = Date.now();
+  const deadlineMs = session.startedAt.getTime() + exam.durationMinutes * 60 * 1000;
+  const remainingSeconds = Math.max(0, Math.ceil((deadlineMs - nowMs) / 1000));
+
+  return {
+    startedAt: session.startedAt.toISOString(),
+    remainingSeconds,
+    violationsCount: session.violationsCount,
+  };
+}
+
+export async function recordExamViolationAction(
+  examId: string,
+  reason: string,
+  source: 'WEB' | 'ANDROID' = 'WEB',
+) {
+  const { id: userId } = await requireRole('STUDENT');
+  if (!examId) throw new Error('ID ujian tidak valid.');
+
+  const existingResult = await prisma.examResult.findUnique({
+    where: { examId_studentId: { examId, studentId: userId } },
+    select: { id: true },
+  });
+  if (existingResult) {
+    return { violationsCount: 0, alreadySubmitted: true };
+  }
+
+  const existingSession = await prisma.examSession.findUnique({
+    where: { examId_studentId: { examId, studentId: userId } },
+    select: { violationsCount: true, violationLogs: true },
+  });
+
+  const prevLogs: Prisma.InputJsonObject[] = Array.isArray(existingSession?.violationLogs)
+    ? existingSession.violationLogs.flatMap((entry): Prisma.InputJsonObject[] => {
+        if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return [];
+        return [{
+          reason: typeof entry.reason === 'string' ? entry.reason : '',
+          source: typeof entry.source === 'string' ? entry.source : 'WEB',
+          at: typeof entry.at === 'string' ? entry.at : '',
+        }];
+      })
+    : [];
+  const nextLogs: Prisma.InputJsonObject[] = [
+    ...prevLogs.slice(-29),
+    {
+      reason: String(reason || 'Pelanggaran terdeteksi').slice(0, 200),
+      source,
+      at: new Date().toISOString(),
+    },
+  ];
+
+  const updated = await prisma.examSession.upsert({
+    where: { examId_studentId: { examId, studentId: userId } },
+    update: {
+      violationsCount: { increment: 1 },
+      violationLogs: nextLogs,
+    },
+    create: {
+      examId,
+      studentId: userId,
+      violationsCount: 1,
+      violationLogs: nextLogs,
+    },
+    select: { violationsCount: true },
+  });
+
+  return { violationsCount: updated.violationsCount, alreadySubmitted: false };
+}
+
 export async function submitExamAction(
   examId: string, 
   answers: Record<string, string>, 
@@ -208,6 +375,7 @@ export async function submitExamAction(
     where: { id: examId },
     select: {
       isPublished: true,
+      requireExamBrowser: true,
       course: {
         select: {
           enrollments: {
@@ -225,6 +393,13 @@ export async function submitExamAction(
   if (!exam.course.enrollments.length) {
     throw new Error('Anda tidak terdaftar pada kelas ujian ini.');
   }
+
+  await assertExamBrowserAccess(exam.requireExamBrowser);
+
+  const session = await prisma.examSession.findUnique({
+    where: { examId_studentId: { examId, studentId: userId } },
+    select: { startedAt: true, violationsCount: true, violationLogs: true },
+  });
 
   // Ambil data soal
   const questions = await prisma.question.findMany({
@@ -251,17 +426,31 @@ export async function submitExamAction(
 
   const totalQuestions = questions.length;
   const score = Math.round((correctCount / totalQuestions) * 1000) / 10; // Nilai skala 100 dengan 1 desimal
+  const finalViolationsCount = Math.max(violationsCount, session?.violationsCount ?? 0);
+  const durationSeconds = session
+    ? Math.max(0, Math.round((Date.now() - session.startedAt.getTime()) / 1000))
+    : null;
 
-  const result = await prisma.examResult.create({
-    data: {
-      examId,
-      studentId: userId,
-      score,
-      totalCorrect: correctCount,
-      totalQuestions,
-      answers: normalizedAnswers,
-      violationsCount,
-    },
+  const result = await prisma.$transaction(async (tx) => {
+    const created = await tx.examResult.create({
+      data: {
+        examId,
+        studentId: userId,
+        score,
+        totalCorrect: correctCount,
+        totalQuestions,
+        answers: normalizedAnswers,
+        violationsCount: finalViolationsCount,
+        durationSeconds,
+        violationLogs: session?.violationLogs ?? undefined,
+      },
+    });
+    if (session) {
+      await tx.examSession.deleteMany({
+        where: { examId, studentId: userId },
+      });
+    }
+    return created;
   });
 
   revalidatePath('/dashboard/exams');
