@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { matchesStudentIdentifier, normalizeNumericStudentIdentifier } from './studentIdentifier';
 import {
   parseStudentBarcodeIdentifier,
   parseTimeToMinutes,
@@ -39,6 +40,30 @@ describe('nonSmartphoneAttendance library', () => {
       const result = parseStudentBarcodeIdentifier(rawNis);
       expect(result.cleaned).toBe('242510045');
       expect(result.extractedId).toBeUndefined();
+    });
+  });
+
+  describe('normalizeNumericStudentIdentifier', () => {
+    it('matches numeric identifiers when leading zeroes are omitted by the scanner', () => {
+      expect(normalizeNumericStudentIdentifier('00824968')).toBe('824968');
+      expect(normalizeNumericStudentIdentifier('824968')).toBe('824968');
+    });
+
+    it('does not normalize non-numeric identifiers', () => {
+      expect(normalizeNumericStudentIdentifier('00abc')).toBeNull();
+      expect(normalizeNumericStudentIdentifier('   ')).toBeNull();
+    });
+  });
+
+  describe('matchesStudentIdentifier', () => {
+    it('matches full numeric identifiers despite missing leading zeroes', () => {
+      expect(matchesStudentIdentifier('00824968', '824968')).toBe(true);
+    });
+
+    it('preserves partial and non-numeric identifier search', () => {
+      expect(matchesStudentIdentifier('00824968', '824')).toBe(true);
+      expect(matchesStudentIdentifier('STU-824968', '824968')).toBe(true);
+      expect(matchesStudentIdentifier('00824968', 'abc')).toBe(false);
     });
   });
 
