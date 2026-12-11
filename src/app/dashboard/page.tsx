@@ -4,8 +4,14 @@ import { prisma } from '@/lib/prisma';
 import { getSessionUserId } from '@/lib/auth';
 import { redirect } from 'next/navigation';
 import Link from 'next/link';
-import { getStudentAttendanceSummary } from '@/app/actions/attendance';
+import {
+  getDashboardAttendanceSnapshot,
+  getStudentAttendanceSummary,
+  getStudentDashboardBolos,
+} from '@/app/actions/attendance';
 import StudentAttendanceRecap from './StudentAttendanceRecap';
+import AttendanceAnnouncement from './AttendanceAnnouncement';
+import StudentBolosAnnouncement from './StudentBolosAnnouncement';
 import { 
   BookOpen, Users, CheckCircle, Clock, Laptop, 
   FileText, Plus, ChevronRight, AlertCircle,
@@ -78,7 +84,10 @@ export default async function DashboardPage() {
       }),
     ]);
 
-    const attendanceSummary = await getStudentAttendanceSummary();
+    const [attendanceSummary, bolosSnapshot] = await Promise.all([
+      getStudentAttendanceSummary(),
+      getStudentDashboardBolos(),
+    ]);
     const pendingAssignments = assignments.filter((a) => a.submissions.length === 0).length;
     const readyExams = exams.filter((e) => e.results.length === 0).length;
     const completedTasks = assignments.filter((a) => a.submissions.length > 0).length;
@@ -123,6 +132,8 @@ export default async function DashboardPage() {
             </Link>
           </div>
         )}
+
+        <StudentBolosAnnouncement initialSnapshot={bolosSnapshot} />
 
         {announcements.length > 0 && (
           <section aria-labelledby="student-announcements" className="rounded-lg border border-emerald-200 bg-white">
@@ -547,8 +558,9 @@ export default async function DashboardPage() {
   // TAMPILAN DASHBOARD KEPALA SEKOLAH (KEPSEK)
   // ==========================================
   if (currentUser.role === 'KEPSEK') {
-    const todayStr = new Date().toISOString().split('T')[0];
-    const [realtimeAgendas, totalStudents, hadirCount, examResults, recentReports] = await prisma.$transaction([
+    const attendanceSnapshot = await getDashboardAttendanceSnapshot();
+    const todayStr = attendanceSnapshot.date;
+    const [realtimeAgendas, examResults, recentReports] = await prisma.$transaction([
       prisma.teacherClassAgenda.findMany({
         where: { date: todayStr },
         include: {
@@ -556,10 +568,6 @@ export default async function DashboardPage() {
           teacher: { select: { name: true, email: true } },
         },
         orderBy: { scanTime: 'desc' },
-      }),
-      prisma.user.count({ where: { role: 'STUDENT', graduationYear: null } }),
-      prisma.studentAttendance.count({
-        where: { date: todayStr, checkInStatus: { in: ['HADIR', 'TERLAMBAT'] } },
       }),
       prisma.examResult.findMany({
         include: {
@@ -576,6 +584,10 @@ export default async function DashboardPage() {
       }),
     ]);
 
+    const totalStudents = attendanceSnapshot.students.length;
+    const hadirCount = attendanceSnapshot.students.filter(({ attendance }) =>
+      attendance && ['HADIR', 'TERLAMBAT'].includes(attendance.checkInStatus ?? ''),
+    ).length;
     const persentaseHadir = totalStudents > 0 ? Math.round((hadirCount / totalStudents) * 100) : 0;
     const lateTeachers = realtimeAgendas.filter((a) => a.isLate);
 
@@ -640,6 +652,8 @@ export default async function DashboardPage() {
             </Link>
           </div>
         </div>
+
+        <AttendanceAnnouncement initialSnapshot={attendanceSnapshot} />
 
         {/* 2 Kolom: Aktivitas Guru Mengajar Saat Ini & Hasil Ujian CBT Siswa */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -722,12 +736,24 @@ export default async function DashboardPage() {
   // ==========================================
   // TAMPILAN DASHBOARD TATA USAHA (TU) & ADMIN
   // ==========================================
-  const [totalStudents, totalCourses, dapodikCount, totalExams] = await prisma.$transaction([
-    prisma.user.count({ where: { role: 'STUDENT', graduationYear: null } }),
-    prisma.course.count(),
-    prisma.dapodikForm.count(),
-    prisma.exam.count(),
+  const canViewAttendanceDashboard = [
+    'ADMIN',
+    'TU',
+    'WAKA_KESISWAAN',
+    'WAKA_KURIKULUM',
+    'WAKA_SARPRAS',
+    'WAKA_HUBDIN',
+  ].includes(currentUser.role);
+  const [dashboardCounts, attendanceSnapshot] = await Promise.all([
+    prisma.$transaction([
+      prisma.user.count({ where: { role: 'STUDENT', graduationYear: null } }),
+      prisma.course.count(),
+      prisma.dapodikForm.count(),
+      prisma.exam.count(),
+    ]),
+    canViewAttendanceDashboard ? getDashboardAttendanceSnapshot() : Promise.resolve(null),
   ]);
+  const [totalStudents, totalCourses, dapodikCount, totalExams] = dashboardCounts;
 
   return (
     <div className="space-y-7">
@@ -761,6 +787,8 @@ export default async function DashboardPage() {
           <p className="text-2xl font-black text-purple-600 mt-1">{totalExams}</p>
         </div>
       </div>
+
+      {attendanceSnapshot && <AttendanceAnnouncement initialSnapshot={attendanceSnapshot} />}
 
       <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-100 shadow-sm">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
