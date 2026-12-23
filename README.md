@@ -65,6 +65,8 @@ The Android WebView app is in `android/`. It accepts a short-lived, one-use LMS 
 
 BYOD is not kiosk mode: students can exit screen pinning, and the app cannot fully block other apps, split-screen, screenshots by external devices, or a second device. A managed Device Owner/MDM deployment is required for enforceable kiosk restrictions.
 
+CBT submissions require a server-created exam session and are accepted only until the exam duration expires, plus a 30-second network grace period. Answers are autosaved to the active session and restored when the student re-enters the exam.
+
 Build a local debug APK with Java 17 and Android SDK Platform 36. Set `JAVA_HOME` to a Java 17 installation and `ANDROID_HOME` to your SDK directory (or use `android/local.properties`):
 
 ```powershell
@@ -92,7 +94,7 @@ try {
 Keep the release keystore outside Git and back it up separately from its password. Only the release-signed APK should be placed at `public/downloads/nesaka-exambro.apk`; that file is tracked so deployments can serve it. Before production use:
 
 1. Configure a private `EXAMBRO_APP_SECRET` in local/Vercel environment settings. Generate a high-entropy value with `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"`; never commit it.
-2. Apply the `ExamLaunchTicket` Prisma schema change to the intended production database with `npm run db:push`.
+2. Apply the `ExamLaunchTicket` and `ExamSession.answers` Prisma schema changes to the intended production database with `npm run db:push`.
 3. Build the signed release APK and place it at `public/downloads/nesaka-exambro.apk` for LMS download.
 
 Do not deploy the LMS changes before the secret and schema are configured; the database schema push is a separate production operation and is intentionally not run by this project build.

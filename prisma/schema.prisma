@@ -255,6 +255,7 @@ model ExamSession {
   examId          String
   studentId       String
   startedAt       DateTime @default(now())
+  answers         Json?
   violationsCount Int      @default(0)
   violationLogs   Json?
   updatedAt       DateTime @updatedAt

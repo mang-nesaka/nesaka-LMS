@@ -1,8 +1,9 @@
 "use client";
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
-import { startExamSessionAction, submitExamAction } from '@/app/actions/exam';
+import { saveExamAnswersAction, startExamSessionAction, submitExamAction } from '@/app/actions/exam';
+import { areExamAnswersEqual } from '@/lib/exam-session';
 import RichContent from '@/components/RichContent';
 import { 
   ShieldAlert, Clock, AlertTriangle, CheckCircle2, 
@@ -69,14 +70,19 @@ export default function CbtExamScreen({ exam, questions, studentName }: Props) {
   const [warningModal, setWarningModal] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isStarting, setIsStarting] = useState(false);
+  const [answerSaveStatus, setAnswerSaveStatus] = useState<'saved' | 'pending' | 'saving' | 'error'>('saved');
+  const [answerSaveError, setAnswerSaveError] = useState<string | null>(null);
   const [startError, setStartError] = useState<string | null>(null);
   const [securityError, setSecurityError] = useState<string | null>(null);
   const [submittedResult, setSubmittedResult] = useState<SubmittedResult | null>(null);
 
   const violationsRef = useRef(0);
   const answersRef = useRef(answers);
+  const savedAnswersRef = useRef<Record<string, string>>({});
+  const saveInFlightRef = useRef(false);
   const lastViolationAtRef = useRef(0);
   const deadlineRef = useRef<number | null>(null);
+  const autoSubmitTriggeredRef = useRef(false);
   const submittingRef = useRef(false);
   const triggerSubmitRef = useRef<(auto?: boolean) => void>(() => {});
   const wakeLockRef = useRef<{ release: () => Promise<void> } | null>(null);
@@ -84,6 +90,57 @@ export default function CbtExamScreen({ exam, questions, studentName }: Props) {
   useEffect(() => {
     answersRef.current = answers;
   }, [answers]);
+
+  const saveLatestAnswers = useCallback(async () => {
+    if (!hasStarted || submittedResult || submittingRef.current) return;
+
+    const currentAnswers = { ...answersRef.current };
+    if (areExamAnswersEqual(currentAnswers, savedAnswersRef.current)) {
+      setAnswerSaveStatus('saved');
+      setAnswerSaveError(null);
+      return;
+    }
+    if (saveInFlightRef.current) return;
+
+    saveInFlightRef.current = true;
+    setAnswerSaveStatus('saving');
+    setAnswerSaveError(null);
+    let saved = false;
+    try {
+      await saveExamAnswersAction(exam.id, currentAnswers);
+      savedAnswersRef.current = currentAnswers;
+      saved = true;
+      setAnswerSaveStatus('saved');
+    } catch (error) {
+      setAnswerSaveStatus('error');
+      setAnswerSaveError(
+        error instanceof Error ? error.message : 'Jawaban belum berhasil disimpan ke server.',
+      );
+    } finally {
+      saveInFlightRef.current = false;
+      if (
+        saved &&
+        !submittingRef.current &&
+        !areExamAnswersEqual(answersRef.current, savedAnswersRef.current)
+      ) {
+        setAnswerSaveStatus('pending');
+      }
+    }
+  }, [exam.id, hasStarted, submittedResult]);
+
+  useEffect(() => {
+    if (!hasStarted || submittedResult) return;
+
+    const shouldDebounce = answerSaveStatus !== 'saving' && answerSaveStatus !== 'error';
+    const debounce = shouldDebounce
+      ? window.setTimeout(() => void saveLatestAnswers(), 750)
+      : null;
+    const retry = window.setInterval(() => void saveLatestAnswers(), 10_000);
+    return () => {
+      if (debounce !== null) window.clearTimeout(debounce);
+      window.clearInterval(retry);
+    };
+  }, [answerSaveStatus, answers, hasStarted, saveLatestAnswers, submittedResult]);
 
   // Fullscreen and Wake Lock are optional because some mobile browsers do not support them.
   const startExam = async () => {
@@ -99,6 +156,12 @@ export default function CbtExamScreen({ exam, questions, studentName }: Props) {
         // Continue when fullscreen is unavailable or denied.
       }
       await requestScreenWakeLock(wakeLockRef);
+      answersRef.current = session.savedAnswers;
+      savedAnswersRef.current = session.savedAnswers;
+      setAnswers(session.savedAnswers);
+      setAnswerSaveStatus('saved');
+      setAnswerSaveError(null);
+      autoSubmitTriggeredRef.current = false;
       deadlineRef.current = Date.now() + session.remainingSeconds * 1000;
       setTimeLeft(session.remainingSeconds);
       setViolations(session.violationsCount);
@@ -235,7 +298,10 @@ export default function CbtExamScreen({ exam, questions, studentName }: Props) {
     const timer = setInterval(() => {
       const remaining = Math.max(0, Math.ceil(((deadlineRef.current ?? Date.now()) - Date.now()) / 1000));
       setTimeLeft(remaining);
-      if (remaining === 0) triggerSubmitRef.current(true);
+      if (remaining === 0 && !autoSubmitTriggeredRef.current) {
+        autoSubmitTriggeredRef.current = true;
+        triggerSubmitRef.current(true);
+      }
     }, 1000);
 
     return () => clearInterval(timer);
@@ -429,6 +495,25 @@ export default function CbtExamScreen({ exam, questions, studentName }: Props) {
           {securityError} Pastikan koneksi internet tersedia; pengumpulan ujian mungkin gagal sampai sesi aman pulih.
         </div>
       )}
+      {hasStarted && (
+        <div
+          role={answerSaveStatus === 'error' ? 'alert' : 'status'}
+          aria-live="polite"
+          className={`border-b px-4 py-1.5 text-center text-xs ${
+            answerSaveStatus === 'error'
+              ? 'border-amber-800 bg-amber-950 text-amber-200'
+              : 'border-slate-800 bg-slate-950 text-slate-400'
+          }`}
+        >
+          {answerSaveStatus === 'error'
+            ? `Penyimpanan otomatis gagal: ${answerSaveError}`
+            : answerSaveStatus === 'saving'
+            ? 'Menyimpan jawaban otomatis…'
+            : answerSaveStatus === 'pending'
+            ? 'Perubahan jawaban akan disimpan otomatis.'
+            : 'Jawaban tersimpan otomatis.'}
+        </div>
+      )}
 
       {/* Main Container */}
       <main className="flex-1 max-w-6xl w-full mx-auto px-3 py-3 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:p-6 grid grid-cols-1 lg:grid-cols-4 gap-4 sm:gap-6">
@@ -474,7 +559,13 @@ export default function CbtExamScreen({ exam, questions, studentName }: Props) {
                   <button
                     key={opt.key}
                     type="button"
-                    onClick={() => setAnswers((previous) => ({ ...previous, [currentQuestion.id]: opt.key }))}
+                    onClick={() => {
+                      const nextAnswers = { ...answersRef.current, [currentQuestion.id]: opt.key };
+                      answersRef.current = nextAnswers;
+                      setAnswers(nextAnswers);
+                      setAnswerSaveStatus('pending');
+                      setAnswerSaveError(null);
+                    }}
                     className={`w-full min-h-14 text-left p-3.5 sm:p-4 rounded-xl sm:rounded-2xl border transition-all flex items-start gap-3 ${
                       isSelected
                         ? 'bg-indigo-600/20 border-indigo-500 text-white shadow-md'
