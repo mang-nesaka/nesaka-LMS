@@ -368,6 +368,17 @@ export default function DashboardShell({ user, children }: DashboardShellProps) 
                   </Link>
                 );
               })}
+              <a
+                href="https://erapor.smkn1kdh.online/login"
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => setSidebarOpen(false)}
+                title="Buka portal e-Rapor di tab baru"
+                className="flex items-center px-3.5 py-2.5 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-100 hover:text-indigo-700 transition-all"
+              >
+                <ClipboardList className="w-4 h-4 mr-3 shrink-0 text-slate-400" />
+                <span className="truncate">e-Rapor</span>
+              </a>
             </nav>
           </div>
 
