@@ -36,6 +36,7 @@ model User {
   dapodikForm        DapodikForm?
   examResults        ExamResult[]
   examSessions       ExamSession[]
+  examLaunchTickets  ExamLaunchTicket[]
   documents          StudentDocument[]
   attendances        StudentAttendance[]
   attendanceDevices  StudentAttendanceDevice[] @relation("AttendanceDeviceOwner")
@@ -230,6 +231,7 @@ model Exam {
   questions          Question[]
   results            ExamResult[]
   sessions           ExamSession[]
+  launchTickets      ExamLaunchTicket[]
 }
 
 model Question {
@@ -261,6 +263,22 @@ model ExamSession {
   student         User     @relation(fields: [studentId], references: [id], onDelete: Cascade)
 
   @@unique([examId, studentId])
+}
+
+model ExamLaunchTicket {
+  id         String    @id @default(cuid())
+  tokenHash  String    @unique
+  userId     String
+  examId     String
+  expiresAt  DateTime
+  consumedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  exam Exam @relation(fields: [examId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+  @@index([userId, examId])
 }
 
 model ExamResult {

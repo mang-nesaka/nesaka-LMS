@@ -3,13 +3,19 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 export const EXAMBRO_COOKIE_NAME = 'nesaka_exambro_token';
 export const EXAMBRO_HEADER_NAME = 'x-nesaka-exambro-token';
 export const EXAMBRO_USER_AGENT_MARKER = 'NesakaExambro/';
-export const EXAMBRO_MAX_TOKEN_AGE_SECONDS = 15 * 60;
+export const EXAMBRO_MAX_TOKEN_AGE_SECONDS = 8 * 60 * 60;
 export const EXAMBRO_MAX_CLOCK_SKEW_SECONDS = 120;
 
-const DEFAULT_EXAMBRO_SECRET = 'nesaka-smkn1kdg-exambro-2026-hmac-v1';
+export function isExambroSecretConfigured(): boolean {
+  return (process.env.EXAMBRO_APP_SECRET?.length ?? 0) >= 32;
+}
 
 export function getExambroSecret(): string {
-  return process.env.EXAMBRO_APP_SECRET || DEFAULT_EXAMBRO_SECRET;
+  const secret = process.env.EXAMBRO_APP_SECRET;
+  if (!secret || secret.length < 32) {
+    throw new Error('EXAMBRO_APP_SECRET must contain at least 32 characters to verify Exam Browser sessions.');
+  }
+  return secret;
 }
 
 export function createExamBrowserToken(

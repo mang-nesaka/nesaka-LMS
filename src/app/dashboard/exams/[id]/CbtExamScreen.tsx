@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
-import { submitExamAction } from '@/app/actions/exam';
+import { startExamSessionAction, submitExamAction } from '@/app/actions/exam';
 import RichContent from '@/components/RichContent';
 import { 
   ShieldAlert, Clock, AlertTriangle, CheckCircle2, 
@@ -51,6 +51,7 @@ interface Props {
     title: string;
     description: string | null;
     durationMinutes: number;
+    requireExamBrowser: boolean;
     course: { title: string };
   };
   questions: QuestionItem[];
@@ -67,6 +68,9 @@ export default function CbtExamScreen({ exam, questions, studentName }: Props) {
   const [violations, setViolations] = useState(0);
   const [warningModal, setWarningModal] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isStarting, setIsStarting] = useState(false);
+  const [startError, setStartError] = useState<string | null>(null);
+  const [securityError, setSecurityError] = useState<string | null>(null);
   const [submittedResult, setSubmittedResult] = useState<SubmittedResult | null>(null);
 
   const violationsRef = useRef(0);
@@ -83,16 +87,28 @@ export default function CbtExamScreen({ exam, questions, studentName }: Props) {
 
   // Fullscreen and Wake Lock are optional because some mobile browsers do not support them.
   const startExam = async () => {
+    setStartError(null);
+    setIsStarting(true);
     try {
-      if (document.documentElement.requestFullscreen) {
-        await document.documentElement.requestFullscreen();
+      const session = await startExamSessionAction(exam.id);
+      try {
+        if (document.documentElement.requestFullscreen) {
+          await document.documentElement.requestFullscreen();
+        }
+      } catch {
+        // Continue when fullscreen is unavailable or denied.
       }
-    } catch {
-      // Continue in browsers that reject fullscreen requests.
+      await requestScreenWakeLock(wakeLockRef);
+      deadlineRef.current = Date.now() + session.remainingSeconds * 1000;
+      setTimeLeft(session.remainingSeconds);
+      setViolations(session.violationsCount);
+      violationsRef.current = session.violationsCount;
+      setHasStarted(true);
+    } catch (error) {
+      setStartError(error instanceof Error ? error.message : 'Gagal memulai ujian. Silakan coba kembali.');
+    } finally {
+      setIsStarting(false);
     }
-    await requestScreenWakeLock(wakeLockRef);
-    deadlineRef.current = Date.now() + exam.durationMinutes * 60 * 1000;
-    setHasStarted(true);
   };
 
   // 2. Anti-Kecurangan / Anti-Out Listener
@@ -153,10 +169,13 @@ export default function CbtExamScreen({ exam, questions, studentName }: Props) {
       e.preventDefault(); // Matikan klik kanan
     };
 
+    const onNativeViolation = () => handleViolation();
+
     document.addEventListener('visibilitychange', onVisibilityChange);
     window.addEventListener('blur', onWindowBlur);
     document.addEventListener('fullscreenchange', onFullscreenChange);
     window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('nesaka-exambro-violation', onNativeViolation);
     document.addEventListener('contextmenu', onContextMenu);
 
     return () => {
@@ -164,9 +183,50 @@ export default function CbtExamScreen({ exam, questions, studentName }: Props) {
       window.removeEventListener('blur', onWindowBlur);
       document.removeEventListener('fullscreenchange', onFullscreenChange);
       window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('nesaka-exambro-violation', onNativeViolation);
       document.removeEventListener('contextmenu', onContextMenu);
     };
   }, [hasStarted, submittedResult]);
+
+  useEffect(() => {
+    if (!hasStarted || submittedResult || !exam.requireExamBrowser) return;
+
+    let refreshing = false;
+    let disposed = false;
+    const refreshSecurityToken = async () => {
+      if (refreshing || document.visibilityState !== 'visible') return;
+      refreshing = true;
+      try {
+        const response = await fetch('/api/exambro/refresh', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ examId: exam.id }),
+        });
+        const result: { error?: string } = await response.json();
+        if (!response.ok) throw new Error(result.error || 'Sesi keamanan gagal diperbarui.');
+        if (!disposed) setSecurityError(null);
+      } catch (error) {
+        if (!disposed) {
+          setSecurityError(error instanceof Error ? error.message : 'Sesi keamanan gagal diperbarui.');
+        }
+      } finally {
+        refreshing = false;
+      }
+    };
+
+    void refreshSecurityToken();
+    const interval = window.setInterval(() => void refreshSecurityToken(), 5 * 60 * 1000);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') void refreshSecurityToken();
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    return () => {
+      disposed = true;
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [hasStarted, submittedResult, exam.id, exam.requireExamBrowser]);
 
   // Use wall-clock time so backgrounding the browser does not pause the exam timer.
   useEffect(() => {
@@ -242,16 +302,18 @@ export default function CbtExamScreen({ exam, questions, studentName }: Props) {
               <li>Mode layar penuh dan pencegah layar tidur digunakan jika didukung browser.</li>
               <li>Jangan berpindah aplikasi/tab, membuka split-screen, atau meninggalkan halaman ujian.</li>
               <li><strong>Dua pelanggaran akan mengumpulkan jawaban secara otomatis.</strong></li>
-              <li>Aktifkan Jangan Ganggu dan tutup aplikasi lain sebelum mulai. Browser tidak dapat memblokir screenshot atau tombol sistem ponsel.</li>
+              <li>Semat layar Android dapat diminta, tetapi pada HP pribadi siswa masih dapat menghentikannya. Aplikasi lain dan perangkat kedua tidak dapat sepenuhnya diblokir.</li>
             </ul>
           </div>
 
+          {startError && <p role="alert" className="text-sm text-red-300">{startError}</p>}
           <button
             onClick={startExam}
-            className="w-full min-h-12 py-3.5 px-5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-base rounded-xl shadow-lg transition-all flex items-center justify-center gap-2"
+            disabled={isStarting}
+            className="w-full min-h-12 py-3.5 px-5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white font-bold text-base rounded-xl shadow-lg transition-all flex items-center justify-center gap-2"
           >
             <Maximize className="w-5 h-5" />
-            Saya Mengerti & Mulai Ujian Sekarang
+            {isStarting ? 'Menyiapkan sesi ujian…' : 'Saya Mengerti & Mulai Ujian Sekarang'}
           </button>
         </div>
       </div>
@@ -361,6 +423,12 @@ export default function CbtExamScreen({ exam, questions, studentName }: Props) {
           </div>
         </div>
       </header>
+
+      {securityError && (
+        <div role="alert" className="bg-red-950 border-b border-red-800 px-4 py-2 text-center text-xs text-red-200">
+          {securityError} Pastikan koneksi internet tersedia; pengumpulan ujian mungkin gagal sampai sesi aman pulih.
+        </div>
+      )}
 
       {/* Main Container */}
       <main className="flex-1 max-w-6xl w-full mx-auto px-3 py-3 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:p-6 grid grid-cols-1 lg:grid-cols-4 gap-4 sm:gap-6">

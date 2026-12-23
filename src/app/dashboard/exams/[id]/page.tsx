@@ -170,6 +170,7 @@ export default async function ExamDetailPage({ params }: PageProps) {
           title: exam.title,
           description: exam.description,
           durationMinutes: exam.durationMinutes,
+          requireExamBrowser: exam.requireExamBrowser,
           course: { title: exam.course.title },
         }}
         questions={exam.questions}

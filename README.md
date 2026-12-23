@@ -58,3 +58,41 @@ VAPID_SUBJECT="mailto:admin@example.com"
 ```
 
 Apply the Prisma schema change with `npm run db:push`. Users can then enable notifications from the dashboard on a supported browser. New assignments are pushed to enrolled students who enabled notifications. Push delivery requires HTTPS (localhost is supported for development).
+
+## Nesaka Exambro (BYOD pilot)
+
+The Android WebView app is in `android/`. It accepts a short-lived, one-use LMS launch ticket, redeems it into the existing student session, and restricts web navigation to the production LMS host `https://lms-nesaka.vercel.app`. The app requests Android screen pinning on launch and marks Android Back as an exam violation once the exam screen is open.
+
+BYOD is not kiosk mode: students can exit screen pinning, and the app cannot fully block other apps, split-screen, screenshots by external devices, or a second device. A managed Device Owner/MDM deployment is required for enforceable kiosk restrictions.
+
+Build a local debug APK with Java 17 and Android SDK Platform 36. Set `JAVA_HOME` to a Java 17 installation and `ANDROID_HOME` to your SDK directory (or use `android/local.properties`):
+
+```powershell
+cd android
+.\gradlew.bat assembleDebug
+```
+
+Debug APKs are test-only. Release builds use environment variables and are signed only when all four release-signing variables are set:
+
+```powershell
+$env:EXAMBRO_RELEASE_STORE_FILE = "$env:USERPROFILE\Documents\Nesaka\keys\nesaka-exambro-release.jks"
+$env:EXAMBRO_RELEASE_KEY_ALIAS = "nesaka-exambro"
+$securePassword = Read-Host "Keystore password" -AsSecureString
+$passwordPointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($securePassword)
+try {
+  $env:EXAMBRO_RELEASE_STORE_PASSWORD = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($passwordPointer)
+  $env:EXAMBRO_RELEASE_KEY_PASSWORD = $env:EXAMBRO_RELEASE_STORE_PASSWORD
+  .\gradlew.bat assembleRelease
+} finally {
+  [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($passwordPointer)
+  Remove-Item Env:EXAMBRO_RELEASE_STORE_FILE, Env:EXAMBRO_RELEASE_STORE_PASSWORD, Env:EXAMBRO_RELEASE_KEY_ALIAS, Env:EXAMBRO_RELEASE_KEY_PASSWORD -ErrorAction SilentlyContinue
+}
+```
+
+Keep the release keystore outside Git and back it up separately from its password. Only the release-signed APK should be placed at `public/downloads/nesaka-exambro.apk`; that file is tracked so deployments can serve it. Before production use:
+
+1. Configure a private `EXAMBRO_APP_SECRET` in local/Vercel environment settings. Generate a high-entropy value with `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"`; never commit it.
+2. Apply the `ExamLaunchTicket` Prisma schema change to the intended production database with `npm run db:push`.
+3. Build the signed release APK and place it at `public/downloads/nesaka-exambro.apk` for LMS download.
+
+Do not deploy the LMS changes before the secret and schema are configured; the database schema push is a separate production operation and is intentionally not run by this project build.

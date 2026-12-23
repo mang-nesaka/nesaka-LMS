@@ -5,6 +5,7 @@ import { getSessionUserId } from '@/lib/auth';
 import Link from 'next/link';
 import { deleteExam, publishExam, toggleExamBrowserRequirement } from '@/app/actions/exam';
 import CreateExamModal from './CreateExamModal';
+import ExambroLaunchButton from './ExambroLaunchButton';
 import { 
   Laptop, Clock, FileQuestion, Users, AlertTriangle, 
   CheckCircle2, Play, Trash2, ExternalLink, ShieldAlert, ShieldCheck, Smartphone, ChevronRight
@@ -150,13 +151,33 @@ export default async function ExamsPage() {
               <div className="space-y-1.5 text-sm">
                 <h4 className="font-bold text-amber-950">Aturan Keamanan Sistem CBT (Anti-Kecurangan)</h4>
                 <ul className="list-disc list-inside text-xs sm:text-sm text-amber-800 space-y-1">
-                  <li>Mode layar penuh, kunci layar Exam Browser, acak soal & opsi, serta proteksi anti-AI aktif selama ujian berlangsung.</li>
+                  <li>Ujian yang mewajibkan Exam Browser dibuka di aplikasi Android; semat layar bersifat opsional pada HP pribadi.</li>
                   <li>Jangan berpindah aplikasi/tab, membuka split-screen, floating app, atau asisten layar.</li>
-                  <li><strong>Dua pelanggaran terdeteksi akan mengumpulkan jawaban secara otomatis.</strong></li>
+                  <li><strong>Dua pelanggaran layar yang terdeteksi akan mengumpulkan jawaban secara otomatis.</strong></li>
+                  <li>Mode BYOD tidak dapat sepenuhnya memblokir aplikasi lain, split-screen, atau penggunaan perangkat kedua.</li>
                 </ul>
               </div>
             </div>
           </div>
+
+          <Link
+            href="/dashboard/exams/exambro"
+            className="flex items-center gap-4 rounded-2xl border border-indigo-200 bg-indigo-50 p-4 text-indigo-950 transition-colors hover:bg-indigo-100"
+          >
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white text-indigo-700">
+              <Smartphone className="h-5 w-5" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block font-bold">Unduh Aplikasi Nesaka Exambro</span>
+              <span className="mt-0.5 block text-sm text-indigo-800">
+                Pasang di Android untuk mengikuti ujian yang mewajibkan Exam Browser.
+              </span>
+            </span>
+            <span className="hidden shrink-0 items-center gap-1 text-sm font-semibold sm:inline-flex">
+              Lihat unduhan
+              <ChevronRight className="h-4 w-4" />
+            </span>
+          </Link>
 
           {/* List Ujian Siswa */}
           {studentExams.length === 0 ? (
@@ -248,13 +269,17 @@ export default async function ExamsPage() {
                           <ChevronRight className="w-4 h-4" />
                         </Link>
                       ) : (
-                        <Link
-                          href={`/dashboard/exams/${exam.id}`}
-                          className="w-full flex items-center justify-center gap-2 py-2.5 px-4 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl text-sm transition-colors shadow-sm"
-                        >
-                          <Play className="w-4 h-4 fill-current" />
-                          Mulai Ujian CBT
-                        </Link>
+                        exam.requireExamBrowser ? (
+                          <ExambroLaunchButton examId={exam.id} />
+                        ) : (
+                          <Link
+                            href={`/dashboard/exams/${exam.id}`}
+                            className="w-full flex items-center justify-center gap-2 py-2.5 px-4 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl text-sm transition-colors shadow-sm"
+                          >
+                            <Play className="w-4 h-4 fill-current" />
+                            Mulai Ujian CBT
+                          </Link>
+                        )
                       )}
                     </div>
                   </div>

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   createExamBrowserToken,
   EXAMBRO_MAX_TOKEN_AGE_SECONDS,
+  getExambroSecret,
   verifyExamBrowserRequest,
   verifyExamBrowserToken,
 } from './exambro';
@@ -49,5 +50,23 @@ describe('exambro token and request verification', () => {
       testSecret,
     );
     expect(verifyExamBrowserToken(expired, now, testSecret).valid).toBe(false);
+  });
+
+  it('requires a configured signing secret when no test secret is supplied', () => {
+    const originalSecret = process.env.EXAMBRO_APP_SECRET;
+    const originalDatabaseUrl = process.env.DATABASE_URL;
+    delete process.env.EXAMBRO_APP_SECRET;
+    delete process.env.DATABASE_URL;
+
+    try {
+      expect(() => getExambroSecret()).toThrow('EXAMBRO_APP_SECRET must contain at least 32 characters');
+      process.env.EXAMBRO_APP_SECRET = 'too-short';
+      expect(() => getExambroSecret()).toThrow('EXAMBRO_APP_SECRET must contain at least 32 characters');
+    } finally {
+      if (originalSecret === undefined) delete process.env.EXAMBRO_APP_SECRET;
+      else process.env.EXAMBRO_APP_SECRET = originalSecret;
+      if (originalDatabaseUrl === undefined) delete process.env.DATABASE_URL;
+      else process.env.DATABASE_URL = originalDatabaseUrl;
+    }
   });
 });

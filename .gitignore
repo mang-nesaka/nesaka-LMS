@@ -19,6 +19,11 @@
 
 # production
 /build
+/android/.gradle/
+/android/local.properties
+/android/**/build/
+/public/downloads/*.apk
+!/public/downloads/nesaka-exambro.apk
 
 # misc
 .DS_Store
