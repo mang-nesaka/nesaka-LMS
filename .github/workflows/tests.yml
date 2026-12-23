@@ -20,6 +20,7 @@ jobs:
     env:
       # Hanya agar `prisma generate` (postinstall) punya nilai; tes tidak menyentuh database.
       DATABASE_URL: postgresql://user:password@localhost:5432/test
+      LMS_NESAKA_DATABASE_URL: postgresql://user:password@localhost:5432/test
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
