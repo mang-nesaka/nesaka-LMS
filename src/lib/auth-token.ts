@@ -3,9 +3,11 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 export const AUTH_SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 30;
 
 function getSigningSecret(): string {
-  const secret = process.env.AUTH_SECRET || process.env.DATABASE_URL;
+  const secret =
+    process.env.AUTH_SECRET ||
+    (process.env.NODE_ENV !== 'production' ? process.env.DATABASE_URL : undefined);
   if (!secret) {
-    throw new Error('AUTH_SECRET or DATABASE_URL must be configured to sign sessions.');
+    throw new Error('AUTH_SECRET must be configured to sign sessions.');
   }
   return secret;
 }

@@ -1,10 +1,13 @@
 import { NextResponse } from 'next/server';
 import ExcelJS from 'exceljs';
-import { requireRole } from '@/lib/auth';
+import { getCurrentUser } from '@/lib/auth';
 import { generateDemoDataset } from '@/lib/demo-dataset.mjs';
 
 export async function GET() {
-  await requireRole('ADMIN', 'TU');
+  const user = await getCurrentUser();
+  if (!user || !['ADMIN', 'TU'].includes(user.role)) {
+    return new Response('Unauthorized', { status: 401 });
+  }
   const dataset = generateDemoDataset();
   const workbook = new ExcelJS.Workbook();
   workbook.creator = 'NESAKA LMS';

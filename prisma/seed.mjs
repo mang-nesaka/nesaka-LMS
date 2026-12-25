@@ -1,8 +1,18 @@
 import { PrismaClient } from '@prisma/client';
+import bcrypt from 'bcryptjs';
 
 const prisma = new PrismaClient();
 
 async function main() {
+  if (process.env.NODE_ENV === 'production' && process.env.ALLOW_DEV_SEED !== 'true') {
+    throw new Error('Refusing to run dev seed in production without ALLOW_DEV_SEED=true.');
+  }
+
+  const defaultSeedPassword = process.env.SEED_DEFAULT_PASSWORD;
+  if (!defaultSeedPassword && process.env.ALLOW_DEV_SEED === 'true') {
+    throw new Error('SEED_DEFAULT_PASSWORD must be set when ALLOW_DEV_SEED=true.');
+  }
+  const hashedSeedPassword = await bcrypt.hash(defaultSeedPassword || 'password123', 12);
   // 1. School Setting (Titik Sekolah & Waktu Presensi)
   const schoolSetting = await prisma.schoolSetting.upsert({
     where: { id: 'default' },
@@ -48,62 +58,62 @@ async function main() {
     {
       name: 'Super Administrator',
       email: 'admin@sekolah.com',
-      password: 'password123',
+      password: hashedSeedPassword,
       role: 'ADMIN',
     },
     {
       name: 'Staf Tata Usaha',
       email: 'tu@sekolah.com',
-      password: 'password123',
+      password: hashedSeedPassword,
       role: 'TU',
     },
     {
       name: 'Dr. H. Ahmad Kepsek, M.Pd.',
       email: 'kepsek@sekolah.com',
-      password: 'password123',
+      password: hashedSeedPassword,
       role: 'KEPSEK',
     },
     {
       name: 'Siti Rahmawati, S.Pd. (Wali Kelas)',
       email: 'walikelas@sekolah.com',
-      password: 'password123',
+      password: hashedSeedPassword,
       role: 'WALI_KELAS',
       waliKelasOf: 'X TEKNIK KIMIA INDUSTRI',
     },
     {
       name: 'Budi Guru Pengajar, M.Kom',
       email: 'guru@sekolah.com',
-      password: 'password123',
+      password: hashedSeedPassword,
       role: 'TEACHER',
     },
     {
       name: 'Waka Kurikulum',
       email: 'waka.kurikulum@sekolah.com',
-      password: 'password123',
+      password: hashedSeedPassword,
       role: 'WAKA_KURIKULUM',
     },
     {
       name: 'Waka Kesiswaan',
       email: 'waka.kesiswaan@sekolah.com',
-      password: 'password123',
+      password: hashedSeedPassword,
       role: 'WAKA_KESISWAAN',
     },
     {
       name: 'Waka Sarana & Prasarana',
       email: 'waka.sarpras@sekolah.com',
-      password: 'password123',
+      password: hashedSeedPassword,
       role: 'WAKA_SARPRAS',
     },
     {
       name: 'Waka Hubungan Industri (Hubdin)',
       email: 'waka.hubdin@sekolah.com',
-      password: 'password123',
+      password: hashedSeedPassword,
       role: 'WAKA_HUBDIN',
     },
     {
       name: 'Andi Pratama (Siswa)',
       email: 'siswa@sekolah.com',
-      password: 'password123',
+      password: hashedSeedPassword,
       role: 'STUDENT',
       studentClass: 'X TEKNIK KIMIA INDUSTRI',
       nipOrNis: '20241001',
@@ -116,7 +126,6 @@ async function main() {
       update: {
         name: u.name,
         role: u.role,
-        password: u.password,
         waliKelasOf: u.waliKelasOf || null,
         studentClass: u.studentClass || null,
         nipOrNis: u.nipOrNis || null,

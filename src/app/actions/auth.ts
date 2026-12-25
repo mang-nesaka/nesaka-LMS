@@ -1,10 +1,15 @@
 "use server";
 
 import { prisma } from '@/lib/prisma';
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import bcrypt from 'bcryptjs';
 import { AUTH_SESSION_MAX_AGE_SECONDS, createAuthToken } from '@/lib/auth-token';
+import {
+  checkLoginRateLimit,
+  clearLoginRateLimit,
+  recordFailedLoginAttempt,
+} from '@/lib/rate-limit';
 
 export async function login(formData: FormData) {
   const rawEmail = formData.get('email');
@@ -15,6 +20,21 @@ export async function login(formData: FormData) {
 
   if (!email || !password) {
     return { error: "Email dan kata sandi harus diisi." };
+  }
+
+  const requestHeaders = await headers();
+  const forwardedFor = requestHeaders.get('x-forwarded-for');
+  const clientIp =
+    forwardedFor?.split(',')[0]?.trim() ||
+    requestHeaders.get('x-real-ip')?.trim() ||
+    'unknown';
+
+  const rateLimit = checkLoginRateLimit(email, clientIp);
+  if (!rateLimit.allowed) {
+    const waitMinutes = Math.max(1, Math.ceil(rateLimit.retryAfterSeconds / 60));
+    return {
+      error: `Terlalu banyak percobaan login gagal. Silakan coba lagi dalam ${waitMinutes} menit.`,
+    };
   }
 
   // Find user (case-insensitive email)
@@ -28,6 +48,7 @@ export async function login(formData: FormData) {
   });
 
   if (!user) {
+    recordFailedLoginAttempt(email, clientIp);
     return { error: "Email atau kata sandi salah." };
   }
 
@@ -53,8 +74,11 @@ export async function login(formData: FormData) {
   }
 
   if (!passwordMatches) {
+    recordFailedLoginAttempt(email, clientIp);
     return { error: "Email atau kata sandi salah." };
   }
+
+  clearLoginRateLimit(email);
 
   if (!isPasswordHash) {
     await prisma.user.update({
